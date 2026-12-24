@@ -8,4 +8,4 @@ set -euo pipefail
 # ("main"), which made version.json useless for checking a deploy (#1).
 commit=$(git rev-parse HEAD)
 printf '{"commit":"%s"}\n' "$commit" > version.json
-npx --yes wrangler@4.150.0 deploy
+npx --yes wrangler@4.177.0 deploy
