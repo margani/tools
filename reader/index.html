@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Pasted Markdown is untrusted: scripts only from the pinned CDN files, no
-     forms, no network requests of the page's own (#24). Images in Markdown may load. -->
+     forms, no network requests of the page's own (#24). img-src allows https for the
+     "Load images" button only; until it is pressed the script keeps them out (#36). -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net/npm/marked@18.4.4/ https://cdn.jsdelivr.net/npm/dompurify@3.5.2/; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src https: data:; base-uri 'none'; form-action 'none'">
 <title>خواننده</title>
 <meta name="description" content="Paste Persian or English text and read it with the right direction in a clear font, plain or Markdown.">
@@ -24,7 +25,8 @@
     --border: #e2e0da;
     --accent: #2f6f5e;
     --accent-text: #ffffff;
-    --focus: #2f6f5e55;
+    --control-border: #85857f;
+    --focus: #2f6f5e;
     --code-bg: #f1efe9;
     --radius: 14px;
     --reader-size: 20px;
@@ -43,7 +45,8 @@
       --border: #333338;
       --accent: #6cc4a8;
       --accent-text: #0f1f1a;
-      --focus: #6cc4a855;
+      --control-border: #71717a;
+      --focus: #6cc4a8;
       --code-bg: #26262a;
       --dim: #0000008c;
     }
@@ -78,10 +81,10 @@
     font-size: 1rem;
     color: var(--text);
     background: var(--surface);
-    border: 1px solid var(--border);
+    border: 1px solid var(--control-border);
     border-radius: var(--radius);
   }
-  textarea:focus, button:focus-visible, input:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+  textarea:focus, :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
   .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 20px; }
   button {
     font: inherit;
@@ -99,7 +102,23 @@
   .spacer { flex: 1 1 auto; }
   .check { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: .95rem; cursor: pointer; }
   .check input { accent-color: var(--accent); width: 18px; height: 18px; margin: 0; }
+  /* Together, so the last one never wraps to a line of its own (#32). */
+  .checks { display: inline-flex; flex-wrap: wrap; gap: 8px 16px; }
   .status { color: var(--muted); font-size: .9rem; min-height: 1.5em; margin: -12px 0 12px; }
+  .images {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    font-size: .95rem;
+  }
+  .images[hidden] { display: none; }
+  .images span { flex: 1 1 260px; }
   article {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -116,13 +135,21 @@
   /* Reading themes: token sets for the reading area only, so the controls
      keep the system theme. The swatches reuse them to show their colour. */
   .theme-white { --surface: #ffffff; --text: #1d1d1f; --muted: #6b6b70; --border: #e2e0da; --code-bg: #f1efe9; --accent: #2f6f5e; }
-  .theme-cream { --surface: #fbf7ec; --text: #2b2620; --muted: #74695a; --border: #e8dfc8; --code-bg: #f1e9d4; --accent: #7a5a1e; }
-  .theme-sepia { --surface: #f4ecd8; --text: #5b4636; --muted: #8a7461; --border: #e0d3b5; --code-bg: #eadfc4; --accent: #8a4b1c; }
+  .theme-cream { --surface: #fbf7ec; --text: #2b2620; --muted: #6c6152; --border: #e8dfc8; --code-bg: #f1e9d4; --accent: #7a5a1e; }
+  .theme-sepia { --surface: #f4ecd8; --text: #5b4636; --muted: #6d5a49; --border: #e0d3b5; --code-bg: #eadfc4; --accent: #8a4b1c; }
   .theme-grey  { --surface: #e9e9e9; --text: #222222; --muted: #5f5f5f; --border: #d0d0d0; --code-bg: #dcdcdc; --accent: #2f5f8a; }
   .theme-mint  { --surface: #e6f4ea; --text: #1f3326; --muted: #4f6b58; --border: #c6e2cf; --code-bg: #d6ecdd; --accent: #2f6f4a; }
   .theme-sky   { --surface: #e3effa; --text: #1c2b3a; --muted: #4c6075; --border: #c4d9ee; --code-bg: #d3e4f5; --accent: #2a5d8f; }
   .theme-dark  { --surface: #1e1e21; --text: #e6e6e6; --muted: #9a9aa2; --border: #333338; --code-bg: #2a2a2e; --accent: #6cc4a8; }
   .theme-black { --surface: #000000; --text: #d8d8d8; --muted: #8a8a8a; --border: #262626; --code-bg: #141414; --accent: #6cc4a8; }
+
+  /* Rings inside the reading area sit on its theme's surface. The swatches use
+     the same classes but sit on the panel, so they keep the page's own ring. */
+  /* Native controls follow the reading theme, not the page: in dark mode an empty task
+     box on a light theme was a solid dark square that looked ticked. */
+  article[class*="theme-"] { --focus: var(--accent); color-scheme: light; }
+  article.theme-dark, article.theme-black { color-scheme: dark; }
+  article:focus-visible { outline-offset: -3px; }
 
   .settings {
     display: grid;
@@ -155,17 +182,37 @@
     min-height: 0;
     padding: 0;
     border-radius: 50%;
-    border: 1px solid var(--border);
+    border: 1px solid var(--control-border);
     background: var(--surface);
     color: var(--text);
     font-size: .8rem;
+    /* A forced palette would paint every swatch the same colour. */
+    forced-color-adjust: none;
   }
   .swatch.auto { width: auto; padding: 0 10px; border-radius: 999px; background: var(--bg); }
-  .swatch[aria-checked="true"] { outline: 3px solid var(--accent); outline-offset: 2px; }
+  /* Selection is a border and a tick, never an outline: that is the focus ring. */
+  .swatch[aria-checked="true"] { border: 3px solid var(--focus); }
+  .swatch[aria-checked="true"]::after { content: "\2713"; font-size: 1rem; line-height: 1; }
+  .swatch.auto[aria-checked="true"] { background: var(--accent); color: var(--accent-text); border: 1px solid var(--accent); }
+  .swatch.auto[aria-checked="true"]::after { content: none; }
+  @media (forced-colors: active) {
+    .swatch.auto { forced-color-adjust: auto; }
+    .swatch[aria-checked="true"] { border-color: Highlight; }
+    .pill[aria-checked="true"], .swatch.auto[aria-checked="true"] {
+      forced-color-adjust: none; background: Highlight; color: HighlightText; border-color: Highlight;
+    }
+  }
   .settings .wide { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; }
   @media (max-width: 480px) {
     .settings { grid-template-columns: 1fr; gap: 6px; }
     .settings > label, .settings > .row-label { margin-top: 6px; }
+  }
+  /* Finger-sized targets where the pointer is a finger. */
+  @media (pointer: coarse) {
+    button, .lang-toggle, .pill, .check, .back { min-height: 44px; }
+    .back { display: inline-flex; align-items: center; }
+    .swatch { width: 44px; height: 44px; }
+    .range input { height: 44px; }
   }
 
   /* Reading ruler: a clear band at the pointer, everything else dimmed. */
@@ -180,22 +227,25 @@
   }
   .ruler[hidden] { display: none; }
 
-  /* Focus view: only the text. */
-  .focus-exit { display: none; }
-  .focus-mode header, .focus-mode .lead, .focus-mode textarea, .focus-mode .toolbar,
+  /* Focus view: only the text, under a bar that keeps the exit button off it. */
+  .focus-bar { display: none; }
+  .focus-mode header, .focus-mode .lead, .focus-mode textarea, .focus-mode .toolbar, .focus-mode .images,
   .focus-mode .status, .focus-mode .settings, .focus-mode footer { display: none; }
-  .focus-mode .focus-exit {
-    display: block;
+  .focus-mode .focus-bar {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
     position: fixed;
-    top: 12px;
-    inset-inline-end: 12px;
+    top: 0;
+    inset-inline: 0;
+    height: 56px;
+    padding: 0 12px;
+    background: var(--bg);
     z-index: 6;
-    font-size: .85rem;
-    min-height: 36px;
-    padding: 4px 12px;
-    color: var(--muted);
   }
-  .focus-mode .wrap { padding-top: 56px; }
+  .focus-bar button { font-size: .85rem; min-height: 36px; padding: 4px 12px; color: var(--muted); }
+  html.focus-mode { scroll-padding-top: 64px; }
+  .focus-mode .wrap { padding-top: 64px; }
   /* No unicode-bidi: plaintext here: it picks the direction from the first
      letter and overrides the dir set by directionOf(), which put the full stop
      of "Claude گفت که…" on the wrong side. */
@@ -217,6 +267,10 @@
   article blockquote { margin: 0 0 .9em; padding-inline-start: 1em; border-inline-start: 3px solid var(--border); color: var(--muted); }
   article hr { border: 0; border-top: 1px solid var(--border); margin: 1.2em 0; }
   article a { color: var(--accent); }
+  /* A link that leads nowhere outside its own document (#36). */
+  article a.dead { color: inherit; text-decoration: underline dotted; }
+  article img { max-width: 100%; height: auto; }
+  article img.held { border: 1px dashed var(--control-border); border-radius: 6px; padding: .1em .5em; color: var(--muted); font-size: .85em; }
   /* isolate: a path like user/hossein/us43519_odcr must not reorder the
      Persian words around it. */
   article code {
@@ -243,7 +297,8 @@
   }
   article pre code { background: none; padding: 0; font-size: 1em; }
   /* Wide tables scroll inside the card instead of widening the page. */
-  article table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin: 0 0 .9em; font-size: .9em; }
+  article .table-scroll { max-width: 100%; overflow-x: auto; margin: 0 0 .9em; }
+  article table { border-collapse: collapse; font-size: .9em; }
   /* overflow-wrap: anywhere (set on body) let cells shrink until words broke
      letter by letter at 390px; whole words plus the table's own scroll read better. */
   article th, article td { border: 1px solid var(--border); padding: 6px 10px; text-align: start; vertical-align: top; overflow-wrap: normal; min-width: 6em; }
@@ -265,18 +320,22 @@
       <a class="back" href="../index.html" data-i18n="back">همه‌ی ابزارها ←</a>
     </span>
   </header>
+  <main>
   <p class="lead" data-i18n="lead">متن را از هر جایی بچسبانید تا با جهت درست و فونت خوانا نمایش داده شود؛ فارسی، انگلیسی یا هر دو، ساده یا مارک‌داون.</p>
 
-  <textarea id="input" dir="auto" data-i18n-aria="input" data-i18n-placeholder="placeholder" aria-label="متن ورودی" placeholder="متن را اینجا بچسبانید…" spellcheck="false"></textarea>
+  <textarea id="input" dir="rtl" data-i18n-aria="input" data-i18n-placeholder="placeholder" aria-label="متن ورودی" placeholder="متن را اینجا بچسبانید…" spellcheck="false"></textarea>
 
   <div class="toolbar">
     <button type="button" class="primary" id="paste" data-i18n="paste">چسباندن از کلیپ‌بورد 📋</button>
     <button type="button" id="clear" data-i18n="clear">پاک کردن</button>
+    <button type="button" id="undo" hidden data-i18n="undo">بازگرداندن متن</button>
     <span class="spacer"></span>
     <button type="button" id="settingsToggle" aria-expanded="false" aria-controls="settings" data-i18n="settingsButton">تنظیمات خواندن ⚙️</button>
     <button type="button" id="focusOn" data-i18n="focus">حالت تمرکز</button>
+    <span class="checks">
     <label class="check"><input type="checkbox" id="fixLetters" checked> <span data-i18n="fixLetters">یکسان‌سازی ی و ک عربی</span></label>
     <label class="check"><input type="checkbox" id="markdown"> <span data-i18n="markdown">نمایش مارک‌داون</span></label>
+    </span>
   </div>
   <div class="status" id="status" role="status"></div>
 
@@ -323,11 +382,17 @@
     </div>
   </section>
 
-  <article id="out"><p class="empty" dir="rtl" data-i18n="empty">هنوز متنی چسبانده نشده است.</p></article>
+  <div class="images" id="images" hidden>
+    <span id="imagesText"></span>
+    <button type="button" id="loadImages" data-i18n="loadImages">بارگذاری تصویرها</button>
+  </div>
+
+  <article id="out" tabindex="-1"><p class="empty" dir="rtl" data-i18n="empty">هنوز متنی چسبانده نشده است.</p></article>
+  </main>
 
   <footer data-i18n="footer">متن فقط در همین مرورگر پردازش می‌شود و به هیچ جا فرستاده نمی‌شود.</footer>
 </div>
-<button type="button" class="focus-exit" id="focusOff" data-i18n="focusExit">خروج از حالت تمرکز</button>
+<div class="focus-bar"><button type="button" id="focusOff" data-i18n="focusExit">خروج از حالت تمرکز</button></div>
 <div class="ruler" id="ruler" hidden></div>
 
 <script>
@@ -356,6 +421,8 @@
       placeholder: 'متن را اینجا بچسبانید…',
       paste: 'چسباندن از کلیپ‌بورد 📋',
       clear: 'پاک کردن',
+      undo: 'بازگرداندن متن',
+      cleared: 'متن پاک شد.',
       settingsButton: 'تنظیمات خواندن ⚙️',
       settings: 'تنظیمات خواندن',
       focus: 'حالت تمرکز',
@@ -388,7 +455,16 @@
       footer: 'متن فقط در همین مرورگر پردازش می‌شود و به هیچ جا فرستاده نمی‌شود.',
       focusExit: 'خروج از حالت تمرکز',
       mdMissing: 'نمایش مارک‌داون در دسترس نیست، چون اسکریپت آن بارگذاری نشد؛ متن ساده نمایش داده می‌شود.',
+      mdLoading: 'نمایش مارک‌داون در حال بارگذاری است؛ تا آن زمان متن ساده نمایش داده می‌شود.',
       clipDenied: 'مرورگر اجازه‌ی خواندن کلیپ‌بورد را نداد؛ متن را با Ctrl+V در کادر بالا بچسبانید.',
+      clipDeniedTouch: 'مرورگر اجازه‌ی خواندن کلیپ‌بورد را نداد؛ انگشت را روی کادر بالا نگه دارید و متن را بچسبانید.',
+      loadImages: 'بارگذاری تصویرها',
+      imagesHeld: 'تصویرهای این متن بارگذاری نشده‌اند ({n})، چون بارگذاری آن‌ها نشانی اینترنتی شما را به این سایت‌ها نشان می‌دهد: {hosts}',
+      image: 'تصویر',
+      task: 'کار',
+      code: 'کد',
+      table: 'جدول',
+      article: 'متن خواندنی',
     },
     en: {
       title: 'Reader',
@@ -398,6 +474,8 @@
       placeholder: 'Paste text here…',
       paste: 'Paste from clipboard 📋',
       clear: 'Clear',
+      undo: 'Bring text back',
+      cleared: 'Text cleared.',
       settingsButton: 'Reading settings ⚙️',
       settings: 'Reading settings',
       focus: 'Focus view',
@@ -430,7 +508,16 @@
       footer: 'Text is processed only in this browser and is never sent anywhere.',
       focusExit: 'Exit focus view',
       mdMissing: 'Markdown is unavailable because its script did not load; showing plain text.',
+      mdLoading: 'Markdown is still loading; showing plain text until then.',
       clipDenied: 'The browser did not allow reading the clipboard; paste with Ctrl+V into the box above.',
+      clipDeniedTouch: 'The browser did not allow reading the clipboard; press and hold in the box above, then paste.',
+      loadImages: 'Load images',
+      imagesHeld: 'Images in this text are not loaded ({n}), because loading them shows your IP address to: {hosts}',
+      image: 'Image',
+      task: 'Task',
+      code: 'Code',
+      table: 'Table',
+      article: 'Reading text',
     },
   };
   const LANG_KEY = 'tools:lang';
@@ -467,7 +554,14 @@
     if (remember) try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
     applyLang();
   }
-  langToggle.addEventListener('click', () => setLang(lang === 'fa' ? 'en' : 'fa', true));
+  langToggle.addEventListener('click', () => {
+    setLang(lang === 'fa' ? 'en' : 'fa', true);
+    // ?lang= wins over the stored choice, so a stale one would undo this on reload.
+    const url = new URL(location.href);
+    if (!url.searchParams.has('lang')) return;
+    url.searchParams.set('lang', lang);
+    try { history.replaceState(history.state, '', url); } catch (e) {} // refused by some browsers on file://
+  });
   // Another page of the site changed the language (storage), or the tab bar did (message).
   window.addEventListener('storage', e => { if (e.key === LANG_KEY) setLang(e.newValue, false); });
   window.addEventListener('message', e => {
@@ -483,6 +577,7 @@
   // Names this tab in the root page after the first words of the text, so two
   // reader tabs can be told apart. Same-origin only, so a site that frames this
   // page never sees the text; file:// has no origin to name, hence '*'.
+  const postParent = msg => window.parent.postMessage(msg, location.protocol === 'file:' ? '*' : location.origin);
   let lastTitle = null;
   function postTitle(text) {
     if (!embedded) return;
@@ -490,7 +585,15 @@
     const title = first.split(/\s+/).slice(0, 5).join(' ').slice(0, 40);
     if (title === lastTitle) return;
     lastTitle = title;
-    window.parent.postMessage({ type: 'tools:title', title }, location.protocol === 'file:' ? '*' : location.origin);
+    postParent({ type: 'tools:title', title });
+  }
+  // Lets the tab bar warn before it closes a tab that still holds text.
+  let lastDirty = false;
+  function postDirty() {
+    const dirty = input.value !== '';
+    if (!embedded || dirty === lastDirty) return;
+    lastDirty = dirty;
+    postParent({ type: 'tools:dirty', dirty });
   }
 
   // Reading settings, kept between visits. Storage can be blocked (private
@@ -552,7 +655,7 @@
     root.setProperty('--column', settings.column + 'px');
     out.className = (settings.theme === 'auto' ? '' : 'theme-' + settings.theme) + (settings.justify ? ' justify' : '');
     for (const pill of document.querySelectorAll('.pill')) {
-      pill.setAttribute('aria-checked', pill.dataset.font === settings.font);
+      setRadio(pill, pill.dataset.font === settings.font);
     }
     $('sSize').value = settings.size;
     $('sLeading').value = settings.leading;
@@ -565,9 +668,34 @@
     $('sJustify').checked = settings.justify;
     $('sRuler').checked = settings.ruler;
     for (const sw of document.querySelectorAll('.swatch')) {
-      sw.setAttribute('aria-checked', sw.dataset.theme === settings.theme);
+      setRadio(sw, sw.dataset.theme === settings.theme);
     }
     if (!settings.ruler) ruler.hidden = true;
+    // The arrow keys move the ruler, so the text must be reachable with Tab.
+    out.tabIndex = settings.ruler ? 0 : -1;
+  }
+  function setRadio(el, on) {
+    el.setAttribute('aria-checked', on);
+    el.tabIndex = on ? 0 : -1; // one Tab stop per group; the arrows do the rest
+  }
+  // Same keys as native radio buttons, where left and right follow the page's direction.
+  function arrowKeys(group) {
+    group.addEventListener('keydown', e => {
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      const radios = [...group.querySelectorAll('[role="radio"]')];
+      const i = radios.indexOf(e.target);
+      const ahead = lang === 'fa' ? 'ArrowLeft' : 'ArrowRight';
+      const back = lang === 'fa' ? 'ArrowRight' : 'ArrowLeft';
+      let next;
+      if (e.key === ahead || e.key === 'ArrowDown') next = (i + 1) % radios.length;
+      else if (e.key === back || e.key === 'ArrowUp') next = (i - 1 + radios.length) % radios.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = radios.length - 1;
+      if (i < 0 || next === undefined) return;
+      e.preventDefault();
+      radios[next].focus();
+      radios[next].click();
+    });
   }
   function update(key, value) {
     settings[key] = value;
@@ -600,26 +728,61 @@
     const sw = e.target.closest('.swatch');
     if (sw) update('theme', sw.dataset.theme);
   });
+  arrowKeys($('sFont'));
+  arrowKeys($('sTheme'));
   $('sReset').addEventListener('click', () => {
     settings = { ...DEFAULTS };
     applySettings();
     saveSettings();
   });
 
-  // Reading ruler: one line tall, centred on the pointer while it is over the text.
+  // Reading ruler: one line tall. It follows the mouse while that is over the
+  // text, stays where a finger tapped, and moves by a line with the up and down keys.
   const ruler = $('ruler');
-  out.addEventListener('pointermove', e => {
-    if (!settings.ruler) return;
-    const h = settings.size * settings.leading;
+  const rulerHeight = () => settings.size * settings.leading;
+  let rulerY = 0;
+  function placeRuler(y) {
+    const h = rulerHeight();
+    rulerY = y;
     ruler.style.height = h + 'px';
-    ruler.style.top = (e.clientY - h / 2) + 'px';
+    ruler.style.top = (y - h / 2) + 'px';
     ruler.hidden = false;
+  }
+  function stepRuler(step) {
+    const h = rulerHeight(), pad = parseFloat(getComputedStyle(out).paddingTop);
+    const top = document.documentElement.classList.contains('focus-mode') ? 64 : 0;
+    let box = out.getBoundingClientRect();
+    let y = ruler.hidden ? Math.max(box.top + pad, top) + h / 2 : rulerY + step * h;
+    y = Math.max(box.top + pad + h / 2, Math.min(box.bottom - pad - h / 2, y));
+    // Off the screen: scroll the text so the line lands in the middle.
+    if (y - h / 2 < top || y + h / 2 > innerHeight) {
+      const before = box.top;
+      window.scrollBy(0, y - innerHeight / 2);
+      box = out.getBoundingClientRect();
+      y += box.top - before;
+    }
+    placeRuler(y);
+  }
+  for (const type of ['pointerdown', 'pointermove']) {
+    out.addEventListener(type, e => { if (settings.ruler) placeRuler(e.clientY); });
+  }
+  // A finger "leaves" as soon as it is lifted; only a mouse really goes away.
+  out.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') ruler.hidden = true; });
+  document.addEventListener('pointerdown', e => { if (!out.contains(e.target)) ruler.hidden = true; });
+  out.addEventListener('blur', () => { ruler.hidden = true; });
+  out.addEventListener('focus', () => { if (settings.ruler && out.matches(':focus-visible')) stepRuler(0); });
+  out.addEventListener('keydown', e => {
+    if (!settings.ruler || e.target !== out || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    stepRuler(e.key === 'ArrowDown' ? 1 : -1);
   });
-  out.addEventListener('pointerleave', () => { ruler.hidden = true; });
 
   // Focus view: only the text; the button or Escape brings the rest back.
   function setFocus(on) {
     document.documentElement.classList.toggle('focus-mode', on);
+    // The button that was pressed is now hidden; hand the focus to its counterpart.
+    $(on ? 'focusOff' : 'focusOn').focus({ preventScroll: true });
     if (on) out.scrollIntoView({ block: 'start' });
   }
   $('focusOn').addEventListener('click', () => setFocus(true));
@@ -639,6 +802,10 @@
   // a quarter of its words are Persian.
   const RTL_CHAR = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
   const LTR_CHAR = /[A-Za-z\u00C0-\u024F\u0370-\u03FF\u0400-\u04FF]/;
+  const EDGES = /^[^A-Za-z\u00C0-\u024F\u0590-\u08FF]+|(?:[^A-Za-z\u00C0-\u024F\u0590-\u08FF]|[\u060C\u061B\u061F])+$/g;
+  // Persian: in, from, to, that, and, with, for, this, is, or, what, did ...
+  const FA_SMALL = /^(?:\u062F\u0631|\u0627\u0632|\u0628\u0647|\u0631\u0627|\u06A9\u0647|\u0648|\u0628\u0627|\u0628\u0631\u0627\u06CC|\u0627\u06CC\u0646|\u0622\u0646|\u0627\u0633\u062A|\u0647\u0633\u062A|\u0646\u06CC\u0633\u062A|\u06CC\u0627|\u062A\u0627|\u0647\u0645|\u06CC\u06A9|\u0686\u06CC\u0633\u062A|\u0686\u0631\u0627|\u0686\u0647|\u062F\u0627\u0631\u062F|\u0634\u062F|\u0634\u062F\u0647|\u0634\u062F\u0646|\u06A9\u0631\u062F|\u06A9\u0631\u062F\u0646|\u06A9\u0646\u06CC\u062F|\u06A9\u0646|\u0628\u0648\u062F|\u0645\u06CC)$/;
+  const EN_SMALL = /^(?:the|a|an|is|are|was|were|be|means|mean|meaning|of|to|in|on|for|and|or|with|by|from|this|that|it|as|at|say|says|said|word|not|how|what|you|we|they)$/i;
   function directionOf(line) {
     // Inline code holds paths and identifiers, not prose, and would outvote it.
     const words = line.replace(/`[^`]*`/g, ' ').split(/\s+/);
@@ -648,40 +815,90 @@
       else if (LTR_CHAR.test(w)) ltr++;
     }
     if (!rtl && !ltr) return null;
-    return rtl * 3 >= ltr ? 'rtl' : 'ltr';
+    if (rtl * 3 < ltr) return 'ltr';
+    if (rtl >= ltr) return 'rtl';
+    // More Latin words than Persian, but not many more: "Azure Reservation ...?"
+    // in Persian or "Say ... now" in English (#35). Small words belong to the
+    // sentence itself, never to a borrowed term, so they decide.
+    const bare = words.map(w => w.replace(EDGES, '')).filter(Boolean);
+    const count = re => bare.filter(w => re.test(w)).length;
+    const fa = count(FA_SMALL), en = count(EN_SMALL);
+    if (fa !== en) return fa > en ? 'rtl' : 'ltr';
+    // One Persian word with Latin on both sides is a quoted word.
+    const quoted = rtl === 1 && !RTL_CHAR.test(bare[0]) && !RTL_CHAR.test(bare[bare.length - 1]);
+    return quoted ? 'ltr' : 'rtl';
+  }
+  // For screen readers (3.1.2). Only what the letters can tell: Latin text is
+  // called English; Greek, Cyrillic and Hebrew are left as unknown.
+  function languageOf(text, dir) {
+    if (dir === 'ltr') return /[A-Za-z]/.test(text) || !LTR_CHAR.test(text) ? 'en' : '';
+    if (/[\u067E\u0686\u0698\u06AF\u06A9\u06CC]/.test(text)) return 'fa';
+    if (/[\u0629\u0625]/.test(text)) return 'ar';
+    return /[\u0590-\u05FF]/.test(text) ? '' : 'fa';
   }
 
   // Text copied from Arabic keyboards or PDFs often carries Arabic yeh/kaf,
   // which Vazirmatn draws differently and which breaks search. Escapes, not
   // literals: the Arabic and Persian letters look identical in an editor.
+  // Alef maksura (U+0649) stays: it is a letter of its own in Arabic words (#35).
+  // So do addresses, link targets and code, where another letter is another thing.
+  const VERBATIM = /`[^`\n]+`|\]\([^)\s]*\)|(?:[a-z][a-z0-9+.-]*:\/\/|www\.|[\w-]+(?:\.[\w-]+)+\/)[^\s)>\]]*/gi;
   function normalise(text) {
     if (!fixLetters.checked) return text;
-    return text.replace(/[\u064A\u0649]/g, '\u06CC').replace(/\u0643/g, '\u06A9');
+    const fix = s => s.replace(/\u064A/g, '\u06CC').replace(/\u0643/g, '\u06A9');
+    let done = '', at = 0;
+    for (const m of text.matchAll(VERBATIM)) {
+      done += fix(text.slice(at, m.index)) + m[0];
+      at = m.index + m[0].length;
+    }
+    return done + fix(text.slice(at));
   }
 
+  // The libraries are deferred scripts, so by DOMContentLoaded they are here or
+  // they failed. Text can be typed or restored before that.
+  let libsPending = document.readyState !== 'complete';
+  document.addEventListener('DOMContentLoaded', () => { libsPending = false; render(); });
+  // Back and reload restore the box after this script ran, without an input event.
+  window.addEventListener('pageshow', () => { applySettings(); render(); });
+
   function render() {
-    const text = normalise(input.value).replace(/\r\n?/g, '\n');
+    const text = input.value.replace(/\r\n?/g, '\n');
     const paragraphs = text.split('\n').map(s => s.trim()).filter(Boolean);
-    postTitle(text);
+    postTitle(normalise(text));
+    postDirty();
+    // An empty dir="auto" box counts as LTR and put the Persian placeholder on the left.
+    input.dir = input.value ? 'auto' : uiDir();
+    const libs = window.marked && window.DOMPurify;
+    mdNotice = !markdown.checked || libs || !paragraphs.length ? null : libsPending ? 'mdLoading' : 'mdMissing';
+    showNotice();
+    out.setAttribute('aria-label', t('article'));
     out.replaceChildren();
+    heldImages = [];
     if (!paragraphs.length) {
       const p = document.createElement('p');
       p.className = 'empty';
       p.dir = uiDir();
       p.textContent = t('empty');
       out.append(p);
-      return;
+    } else if (markdown.checked && libs) {
+      renderMarkdown(text);
+    } else {
+      renderPlain(paragraphs);
     }
-    if (markdown.checked) {
-      if (window.marked && window.DOMPurify) return renderMarkdown(text);
-      say(t('mdMissing'));
-    }
+    showHeldImages();
+  }
+
+  function renderPlain(paragraphs) {
     // A line with no letters ("}", "|---|") follows the line before it.
     let previous = uiDir();
+    let fenced = false;
     for (const line of paragraphs) {
       const p = document.createElement('p');
       p.dir = previous = directionOf(line) || previous;
-      p.textContent = line;
+      p.lang = languageOf(line, p.dir);
+      const mark = /^(```|~~~)/.test(line);
+      p.textContent = fenced || mark ? line : normalise(line);
+      if (mark) fenced = !fenced;
       out.append(p);
     }
   }
@@ -689,98 +906,350 @@
   // Text of a block without its code, which is identifiers rather than prose.
   function proseOf(el) {
     const copy = el.cloneNode(true);
-    copy.querySelectorAll('code, pre').forEach(c => c.remove());
+    // A nested list speaks for itself: a Persian sub-item must not turn its
+    // English parent around (#35).
+    copy.querySelectorAll('code, pre, li ul, li ol').forEach(c => c.remove());
+    if (el.tagName === 'LI') copy.querySelectorAll('ul, ol').forEach(c => c.remove());
     return copy.textContent;
   }
 
   // Chat logs paste code without ``` fences ("Ran terminal command: …" then a
   // script), and Markdown then eats it: indentation goes, __name__ turns bold,
   // PowerShell's $_ starts italics. A block that is plainly code gets a fence
-  // first. Markdown's own syntax (lists, headings, quotes, tables) and any
-  // line with Persian in it never count as code.
-  const CODE_PUNCT = /[;{}\[\]()=|$<>\\'"]/g;
-  const MD_LINE = /^\s{0,3}([-*+]\s|\d+[.)]\s|#{1,6}\s|>|\|)/;
-  const CODE_WORD = /^(import|from|def|class|for|while|if|elif|else|try|except|finally|with|return|print|const|let|var|function)\b.*[:(=]/;
-  // A shell command: a known program, then an argument with a flag, path or variable.
-  const COMMAND = /^(python3?|pip3?|npm|npx|node|git|cd|ls|cat|curl|docker|sudo|ssh|rclone|[A-Z][a-z]+-[A-Z]\w+)\s+\S*[-\/\\$.]/;
+  // first. Only shapes that prose does not have count: quotes, apostrophes,
+  // brackets and indentation alone turned ordinary paragraphs, lists, tables and
+  // link definitions into code (#35). When in doubt it is prose.
+  const LIST_ITEM = /^\s*(?:[-*+]|\d+[.)])\s/;
+  const MD_LINE = /^\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|>|\||\[[^\]]+\]:\s)/;
+  const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$/;
+  const FENCE = /^\s*(?:(`{3,})[^`]*|(~{3,}).*)$/;
+  const INDENTED = /^(?:\t| {2,})\s*\S/;
+  const PROSE_END = /[a-z]{2,}[.!?]$/;
+  const CODE_SHAPES = [
+    /^import\s+[\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+)*;?$/,
+    /^from\s+[\w.]+\s+import\b/,
+    /^(?:import|export)\b.*\bfrom\s+['"]/,
+    /^(?:export\s+|async\s+|public\s+|private\s+|static\s+)*(?:def|function|class)\s+\w+.*[:{}]$/,
+    /^for\s+\w+(?:\s*,\s*\w+)*\s+in\s+.+:$/,
+    /^(?:if|elif|while)\s.*(?:[=!<>]=?\s|\w\(|\w\[|__).*:$/,
+    /^with\s+[\w.]+\(.*:$/,
+    /^(?:try|else|finally|except(?:\s+[\w.]+(?:\s+as\s+\w+)?)?)\s*:$/,
+    /^(?:for|if|while|switch|foreach)\s*\(.*\)\s*\{?$/,
+    /^(?:const|let|var)\s+[\w{[$].*=/,
+    /^(?:await|return|raise|throw|yield)\s.*\w\(.*[)\]};]$/,
+    /^(?:break|continue|return)\b[^.!?]*;$/,
+    /^[\w$]+(?:\.[\w$]+)*\(.*\)\s*[;:,]?(?:\s*(?:#|\/\/).*)?$/, // a call on its own line
+    /^(?!\$[^\s$](?:[^$]*[^\s$])?\$(?!\w))[\w.$[\]'"]+\s*[-+*\/|:]?=\s*\S/,              // an assignment, not $math$
+    /^["'][\w-]+["']\s*:/,                                        // a JSON key
+    /^(?!\$[^\s$](?:[^$]*[^\s$])?\$(?!\w))\$[A-Za-z_][\w.:]*\s*(?:[=|.[]|$)/, // $variable
+    /^\$\s[a-z]/,                                                 // a shell prompt
+    /\$_\b/,
+    /\|\s*(?:grep|awk|sed|head|tail|xargs|sort|[A-Z][a-z]+-Object)\b/,
+    /\S\s&&\s\S/,
+    /[)\]}]\s*;$/,
+    /\{$/,
+    /^[}\]]/,
+    /^[()]+[;,]?$/,
+    // A shell command: a known program, then a path, file, variable or flag.
+    /^(?:python3?|pip3?|npm|npx|node|git|cd|ls|cat|curl|docker|sudo|ssh|rclone|az|kubectl|[A-Z][a-z]+-[A-Z]\w+)\s+(?:-{1,2}[A-Za-z]|\S*[\/\\$]\S|\S+\.[A-Za-z*]|\.{1,2}(?:\s|$)|(?:[a-z][\w-]*\s+){1,3}-{1,2}[A-Za-z])/,
+  ];
   function codeLine(line) {
     const t = line.trim();
-    if (!t || RTL_CHAR.test(t) || MD_LINE.test(line)) return false;
-    if (/^\s{2,}\S/.test(line) || CODE_WORD.test(t) || COMMAND.test(t)) return true;
-    // Links, inline code and URLs are prose punctuation: counting their brackets
-    // fenced plain paragraphs that held a link (#18).
-    const prose = t.replace(/`[^`]*`/g, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/https?:\/\/\S+/g, '');
-    return (prose.match(CODE_PUNCT) || []).length / t.length >= 0.08;
+    if (!t || RTL_CHAR.test(t) || MD_LINE.test(line) || PROSE_END.test(t)) return false;
+    // HTML the page renders is markup; any other tag (XML, a config file) is code.
+    const tag = /^<\/?([A-Za-z][\w.-]*)(?=[\s>\/])/.exec(t);
+    if (tag) return !MD_TAGS.includes(tag[1].toLowerCase()) && !DROPPED_TAGS.includes(tag[1].toLowerCase());
+    if (CODE_SHAPES.some(re => re.test(t))) return true;
+    // What is left after everything Markdown and prose use such signs for.
+    const rest = t.replace(/`[^`]*`/g, '')
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/(^|[\s(!])(?:\[[^\]]*\])+/g, '$1')
+      .replace(/<?https?:\/\/\S+/g, '')
+      .replace(/<\/?[a-z][^>]*>/gi, '')
+      .replace(/\$[^$]+\$/g, '')
+      .replace(/\{\w+\}/g, '')
+      .replace(/\\[^\w\s]/g, '')
+      .replace(/\s[<>|=]+(?=\s)|;(?=\s)/g, '');
+    const signs = (rest.match(/[;{}[\]=|$<>\\]/g) || []).length;
+    return signs >= 3 && signs / t.length >= 0.08;
+  }
+  function isCode(lines) {
+    const strong = lines.filter(codeLine).length;
+    // YAML has no such signs, only its shape: every line a key, some of them nested.
+    if (!strong) return lines.length > 2 && lines.some(l => INDENTED.test(l)) && lines.every(l => /^\s*(?:- )?[\w.-]+:(?:\s|$)/.test(l));
+    const support = lines.filter(l => INDENTED.test(l) && !codeLine(l) && !RTL_CHAR.test(l)).length;
+    return (strong + support) * 2 >= lines.length;
   }
   function fenceLooseCode(text) {
-    const out = [];
-    let inFence = false;
-    for (const block of text.split(/\n{2,}/)) {
-      // Blocks with fences of their own, or inside one, stay as they are.
-      const marks = (block.match(/^\s*(```|~~~)/gm) || []).length;
-      if (inFence || marks) {
-        out.push(block);
-        if (marks % 2) inFence = !inFence;
-        continue;
+    const result = [];
+    let block = [];
+    let fence = null;      // the marker that opened the fence we are in
+    let inPre = false;     // inside <pre>, where a fence would be shown as text
+    let inList = false;    // indented blocks belong to the item above them
+    let afterCode = false; // an indented block after code is the rest of it
+    function flush() {
+      if (!block.length) return;
+      const lines = block;
+      block = [];
+      const indented = INDENTED.test(lines[0]);
+      inList = lines.some(l => LIST_ITEM.test(l)) || (inList && indented);
+      const rest = afterCode && !inList && lines.every(l => INDENTED.test(l) && !RTL_CHAR.test(l));
+      afterCode = false;
+      if (LIST_ITEM.test(lines[0]) || (inList && indented) || lines.some(l => TABLE_RULE.test(l))) {
+        result.push(...lines);
+        return;
       }
-      const lines = block.split('\n');
       // A short label before the code ("Ran terminal command: …") stays prose.
       const label = lines[0].match(/^([A-Z][A-Za-z ]{2,40}:)\s+(.+)$/);
       const body = label ? [label[2], ...lines.slice(1)] : lines;
-      const filled = body.filter(l => l.trim());
-      const code = filled.filter(codeLine).length;
-      if (!filled.length || code * 2 < filled.length) {
-        out.push(block);
+      if (rest || isCode(body)) {
+        afterCode = true;
+        inList = false;
+        if (label) result.push(label[1], '');
+        result.push('```', ...body, '```');
+        return;
+      }
+      // Four spaces make a code block in Markdown; Persian there is only indented text.
+      result.push(...lines.map(l => (RTL_CHAR.test(l) ? l.trimStart() : l)));
+    }
+    for (const line of text.split('\n')) {
+      if (fence) {
+        result.push(line);
+        const end = line.trim();
+        if (end.length >= fence.length && end === fence[0].repeat(end.length)) fence = null;
         continue;
       }
-      out.push((label ? label[1] + '\n\n' : '') + '```\n' + body.join('\n') + '\n```');
+      if (inPre) {
+        result.push(line);
+        inPre = !/<\/pre>/i.test(line);
+        continue;
+      }
+      const open = FENCE.exec(line);
+      if (open || /^\s*<pre\b(?!.*<\/pre>)/i.test(line)) {
+        flush();
+        result.push(line);
+        if (open) fence = open[1] || open[2]; else inPre = true;
+      } else if (line.trim()) {
+        block.push(line);
+      } else {
+        flush();
+        result.push(line);
+      }
     }
-    return out.join('\n\n');
+    flush();
+    return result.join('\n');
   }
 
+  // Pasted text is untrusted and marked passes raw HTML through. Only what
+  // Markdown itself can produce, plus harmless text tags, gets in: no style,
+  // class or id (a pasted link could cover the page or pose as a part of it), no
+  // buttons or fields, no SVG or media, which load files of their own (#24, #36).
+  const MD_TAGS = ('h1 h2 h3 h4 h5 h6 p br hr ul ol li blockquote pre code table caption thead tbody tfoot tr th td ' +
+    'a img input strong em b i u s del ins sub sup mark small kbd samp var q cite abbr dfn time bdi bdo wbr ' +
+    'ruby rt rp span div dl dt dd details summary figure figcaption').split(' ');
+  const DROPPED_TAGS = ('script style form button select textarea iframe svg math video audio picture source object embed ' +
+    'html head body title meta link main article section aside header footer nav center font').split(' ');
+  const SANITIZE = {
+    ALLOWED_TAGS: MD_TAGS,
+    ALLOWED_ATTR: ['href', 'src', 'alt', 'title', 'dir', 'align', 'colspan', 'rowspan', 'scope', 'start', 'reversed',
+      'value', 'type', 'checked', 'open', 'width', 'height', 'datetime'],
+    ALLOW_DATA_ATTR: false,
+    ALLOW_ARIA_ATTR: false,
+  };
+
   function renderMarkdown(text) {
-    // Pasted text is untrusted: marked passes raw HTML through, DOMPurify strips scripts.
-    // style and form are dropped: pasted Markdown could otherwise restyle the
-    // page or show a fake form on this origin (#24).
-    out.innerHTML = DOMPurify.sanitize(marked.parse(fenceLooseCode(text), { gfm: true, breaks: true }), { FORBID_TAGS: ['style', 'form'] });
+    const html = DOMPurify.sanitize(marked.parse(fenceLooseCode(text), { gfm: true, breaks: true }), SANITIZE);
+    // Prepared in a document of its own: in the page, an image starts to load
+    // the moment it is parsed.
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    const inlineImages = holdImages(doc.body);
+    tameLinks(doc.body);
+    nameTasks(doc.body);
     let previous = uiDir();
     // Document order, so a block with no letters follows the one before it.
     // Lists and tables get a direction too: it decides the bullet side and column order.
-    for (const el of out.querySelectorAll('h1, h2, h3, h4, h5, h6, p, ul, ol, li, blockquote, table, th, td')) {
-      el.dir = previous = directionOf(proseOf(el)) || previous;
+    for (const el of doc.body.querySelectorAll('h1, h2, h3, h4, h5, h6, p, ul, ol, li, blockquote, table, caption, th, td, div, dl, dt, dd, details, summary, figcaption')) {
+      const prose = proseOf(el);
+      el.dir = previous = directionOf(prose) || previous;
+      el.lang = languageOf(prose, el.dir);
     }
-    out.querySelectorAll('pre').forEach(pre => { pre.dir = 'ltr'; });
+    doc.querySelectorAll('pre').forEach(pre => { pre.dir = 'ltr'; pre.lang = 'en'; });
+    // Letters are changed in the finished text, so addresses and code are out of reach.
+    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (!node.parentElement.closest('code, pre')) node.data = normalise(node.data);
+    }
+    for (const table of doc.querySelectorAll('table')) {
+      const box = doc.createElement('div');
+      box.className = 'table-scroll';
+      box.dir = table.dir;
+      table.replaceWith(box);
+      box.append(table);
+    }
+    out.replaceChildren(...doc.body.childNodes);
+    for (const [img, src] of inlineImages) img.src = src;
+    markScrollable();
   }
 
-  function say(msg) {
-    statusEl.textContent = msg;
-    clearTimeout(say.t);
-    say.t = setTimeout(() => { statusEl.textContent = ''; }, 3000);
+  // Loading an image tells its server who reads this text and when, so it waits
+  // for the button. Returns the ones that carry their own data.
+  let heldImages = [];
+  const allowedImages = new Set();
+  function holdImages(root) {
+    const ready = [];
+    for (const img of root.querySelectorAll('img')) {
+      const src = img.getAttribute('src') || '';
+      img.removeAttribute('src');
+      img.alt = img.alt ? normalise(img.alt) : t('image');
+      img.referrerPolicy = 'no-referrer';
+      let url = null;
+      try { url = new URL(src); } catch (e) {} // a relative address means nothing here
+      if (url && url.protocol === 'data:') { ready.push([img, src]); continue; }
+      if (url && url.protocol === 'http:') url.protocol = 'https:'; // the page's policy allows no http
+      if (url && url.protocol === 'https:') {
+        if (allowedImages.has(url.href)) { ready.push([img, url.href]); continue; }
+        heldImages.push({ img, url });
+      }
+      img.className = 'held';
+    }
+    return ready;
+  }
+  function showHeldImages() {
+    $('images').hidden = !heldImages.length;
+    if (!heldImages.length) return;
+    const hosts = [...new Set(heldImages.map(h => h.url.host))];
+    const list = hosts.slice(0, 3).join(lang === 'fa' ? '\u060C ' : ', ') + (hosts.length > 3 ? ' \u2026' : '');
+    // Isolated, so a Latin host name does not reorder the Persian around it.
+    $('imagesText').textContent = t('imagesHeld').replace('{n}', () => num(heldImages.length)).replace('{hosts}', () => '\u2066' + list + '\u2069');
+  }
+  $('loadImages').addEventListener('click', () => {
+    for (const { img, url } of heldImages) {
+      allowedImages.add(url.href);
+      img.classList.remove('held');
+      img.src = url.href;
+    }
+    heldImages = [];
+    showHeldImages();
+    out.focus({ preventScroll: true }); // the button is gone
+  });
+
+  // A link followed inside this frame would throw the text away, and in a tab
+  // could put a foreign page in the tool's place (#36).
+  function tameLinks(root) {
+    for (const a of root.querySelectorAll('a[href]')) {
+      let url = null;
+      try { url = new URL(a.getAttribute('href')); } catch (e) {}
+      if (url && ['http:', 'https:', 'mailto:', 'tel:'].includes(url.protocol)) {
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+      } else {
+        a.title = a.getAttribute('href');
+        a.removeAttribute('href');
+        a.className = 'dead';
+      }
+    }
+  }
+
+  // Task lists are the only fields Markdown makes: read-only boxes, named by their item.
+  function nameTasks(root) {
+    for (const box of root.querySelectorAll('input')) {
+      if (box.getAttribute('type') !== 'checkbox') { box.remove(); continue; }
+      const item = box.closest('li');
+      box.disabled = true;
+      box.setAttribute('aria-label', (item && normalise(proseOf(item)).trim().slice(0, 120)) || t('task'));
+    }
+  }
+
+  // Code and tables wider than the card scroll, and the keyboard can only scroll
+  // what it can focus. Those that fit are left out of the Tab order.
+  function markScrollable() {
+    for (const el of out.querySelectorAll('pre, .table-scroll')) {
+      if (el.scrollWidth > el.clientWidth) {
+        el.tabIndex = 0;
+        el.setAttribute('role', 'region');
+        el.setAttribute('aria-label', t(el.tagName === 'PRE' ? 'code' : 'table'));
+      } else if (el !== document.activeElement) {
+        for (const name of ['tabindex', 'role', 'aria-label']) el.removeAttribute(name);
+      }
+    }
+  }
+  // Runs for a new column width, text size or font as well as for new text.
+  new ResizeObserver(markScrollable).observe(out);
+
+  // Messages stay until they no longer apply; three seconds were too short to read (#32).
+  let notice = null;   // from the last button pressed
+  let mdNotice = null; // from the last render
+  function showNotice() {
+    const key = notice || mdNotice;
+    const text = key ? t(key) : '';
+    if (statusEl.textContent !== text) statusEl.textContent = text;
   }
 
   const MD_KEY = 'reader:markdown';
-  try { markdown.checked = localStorage.getItem(MD_KEY) === '1'; } catch (e) {}
+  const FIX_KEY = 'reader:fixLetters';
+  try {
+    markdown.checked = localStorage.getItem(MD_KEY) === '1';
+    fixLetters.checked = localStorage.getItem(FIX_KEY) !== '0';
+  } catch (e) {}
 
-  input.addEventListener('input', render);
-  fixLetters.addEventListener('change', render);
-  markdown.addEventListener('change', () => {
-    try { localStorage.setItem(MD_KEY, markdown.checked ? '1' : '0'); } catch (e) {}
+  // Clear and Paste both throw away what was in the box; keep it until something else is typed.
+  const undo = $('undo');
+  let undoText = '';
+  function keepForUndo() {
+    if (!input.value) return;
+    undoText = input.value;
+    undo.hidden = false;
+  }
+  function dropUndo() {
+    undoText = '';
+    undo.hidden = true;
+  }
+
+  input.addEventListener('input', () => {
+    notice = null;
+    if (input.value) dropUndo();
     render();
   });
-
-  document.getElementById('paste').addEventListener('click', async () => {
-    try {
-      input.value = await navigator.clipboard.readText();
+  for (const [box, key] of [[markdown, MD_KEY], [fixLetters, FIX_KEY]]) {
+    box.addEventListener('change', () => {
+      try { localStorage.setItem(key, box.checked ? '1' : '0'); } catch (e) {}
       render();
-      out.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  $('paste').addEventListener('click', async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text !== input.value) keepForUndo();
+      input.value = text;
+      notice = null;
+      allowedImages.clear();
+      render();
+      const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      out.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
     } catch (e) {
       // Firefox and some mobile browsers refuse clipboard reads from script.
       input.focus();
-      say(t('clipDenied'));
+      notice = matchMedia('(pointer: coarse)').matches ? 'clipDeniedTouch' : 'clipDenied';
+      showNotice();
     }
   });
-  document.getElementById('clear').addEventListener('click', () => {
-    input.value = '';
+  $('clear').addEventListener('click', () => {
+    const had = input.value !== '';
+    keepForUndo();
+    input.focus();
+    // Through the editor, so Ctrl+Z works too; setting value wipes its history.
+    input.select();
+    if (had && !document.execCommand('delete')) input.value = '';
+    allowedImages.clear();
+    notice = had ? 'cleared' : null;
+    render();
+  });
+  undo.addEventListener('click', () => {
+    input.value = undoText;
+    notice = null;
+    dropUndo();
     render();
     input.focus();
   });

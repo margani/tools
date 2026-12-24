@@ -952,6 +952,369 @@ async function mockCdn(page) {
     await page.__ctx.close();
   });
 
+  // What the text box becomes, without the page chrome around it.
+  const render = async (page, text) => { await page.fill('#input', text); return page.innerHTML('#out'); };
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+  test('reader keeps ordinary Markdown out of code blocks (#35)', async () => {
+    const page = await markdownPage('');
+    const prose = {
+      contraction: "It's fine.", parentheses: '(See Figure 2.)', speech: '"Don\'t go," he said. "It\'s late."',
+      'nested list': '- one\n    - two\n        - three', 'list paragraph': '1. First step\n\n   Explanation of the first step.\n\n2. Second step',
+      'reference link': 'See [docs][1].\n\n[1]: https://example.com/a', details: '<details><summary>More</summary>hidden</details>',
+      'table without outer pipes': 'Name | Age\n--- | ---\nAli | 30\nSara | 25', path: 'Home > Settings > Privacy', placeholders: 'Dear {name}, your order {id}',
+      semicolons: 'red; green; blue; white', math: '$E=mc^2$ is known', 'colon at the end': 'if you need more than this, for example:',
+      'Persian, indented': '    \u0633\u0644\u0627\u0645 \u062F\u0646\u06CC\u0627', 'tool name in prose': 'git commits.',
+    };
+    assert(Object.keys(prose).length > 10, 'no cases');
+    const wrong = [];
+    for (const [name, text] of Object.entries(prose)) if (/<pre/.test(await render(page, text))) wrong.push(name);
+    eq(wrong.join(', '), '', 'shown as code');
+    await render(page, prose['reference link']);
+    eq(await page.getAttribute('#out a', 'href'), 'https://example.com/a', 'reference link target');
+    await render(page, prose['table without outer pipes']);
+    eq(await page.locator('#out tbody tr').count(), 2, 'table rows');
+    await render(page, prose['nested list']);
+    eq(await page.locator('#out li li li').count(), 1, 'third list level');
+    await render(page, prose['list paragraph']);
+    eq(await page.locator('#out ol').count(), 1, 'one list, not cut in two');
+    await page.__ctx.close();
+  });
+
+  test('reader still fences loose code, and keeps blank lines inside fences (#35)', async () => {
+    const page = await markdownPage('');
+    const code = {
+      python: 'def f(x):\n    return x + 1', call: 'print("Hello.")', imports: 'import os\nfrom sys import argv', js: 'const a = [1, 2];\nif (a) {\n  go();\n}',
+      assignment: '$a = $b', powershell: 'Get-Process | Where-Object { $_.CPU -gt 5 }', shell: 'python3 run.py --all', json: '{\n  "a": 1,\n  "b": [2]\n}',
+      xml: '<configuration>\n  <add key="a" value="b" />\n</configuration>', yaml: 'services:\n  web:\n    image: nginx',
+    };
+    const lost = [];
+    for (const [name, text] of Object.entries(code)) {
+      await render(page, text);
+      const shown = await page.locator('#out pre').allTextContents();
+      if (shown.length !== 1 || shown[0].trimEnd() !== text) lost.push(name + ' ' + JSON.stringify(shown));
+    }
+    eq(lost.join(' | '), '', 'not shown as code');
+    await render(page, 'Ran terminal command: python3 a.py\n\nThen it ended.');
+    eq(await page.textContent('#out p'), 'Ran terminal command:', 'label stays prose');
+    await render(page, '```python\nimport os\n\n\ndef f():\n    pass\n```\n\nafter');
+    eq(await page.textContent('#out pre'), 'import os\n\n\ndef f():\n    pass\n', 'blank lines in a fence');
+    eq(await page.textContent('#out > p'), 'after', 'text after the fence');
+    await page.__ctx.close();
+  });
+
+  test('reader changes Arabic letters in prose only, and remembers the choice (#35)', async () => {
+    const YK = '\u0639\u0644\u064A \u0643\u062A\u0627\u0628', FIXED = '\u0639\u0644\u06CC \u06A9\u062A\u0627\u0628', ALI = '\u0639\u0644\u064A';
+    const MAKSURA = '\u0645\u0633\u062A\u0634\u0641\u0649';
+    const page = await open('/reader/index.html?lang=en', { before: mockCdn });
+    await page.waitForFunction(() => window.marked && window.DOMPurify);
+    const url = 'https://ar.wikipedia.org/wiki/' + ALI;
+    await page.fill('#input', YK + ' ' + MAKSURA + ' ' + url + ' `' + ALI + '`');
+    eq(await page.textContent('#out p'), FIXED + ' ' + MAKSURA + ' ' + url + ' `' + ALI + '`', 'plain text');
+    await page.check('#markdown');
+    await page.fill('#input', '[' + ALI + '](' + url + ') ' + YK + ' `' + ALI + '`\n\n```\n' + ALI + '\n```');
+    eq(decodeURI(await page.getAttribute('#out a', 'href')), url, 'link target');
+    eq(await page.textContent('#out p code'), ALI, 'inline code');
+    eq((await page.textContent('#out pre')).trim(), ALI, 'code block');
+    assert((await page.textContent('#out p')).includes(FIXED), 'prose is still changed');
+    await page.uncheck('#fixLetters');
+    await page.goto('about:blank');
+    await page.goto(base + '/reader/index.html?lang=en');
+    eq(await page.isChecked('#fixLetters'), false, 'choice after a new visit');
+    await page.__ctx.close();
+  });
+
+  test('reader directions and languages of mixed lines and lists (#35, #29)', async () => {
+    const SALAM = '\u0633\u0644\u0627\u0645', CHIST = '\u0686\u06CC\u0633\u062A\u061F', GOFT = '\u06AF\u0641\u062A \u06A9\u0647';
+    const page = await markdownPage('');
+    await page.uncheck('#markdown');
+    const lines = [['Say ' + SALAM + ' now', 'ltr'], ['Means ' + SALAM + ' in Persian', 'ltr'], ['The word means ' + SALAM, 'ltr'],
+      ['Azure Reservation ' + CHIST, 'rtl'], ['Claude ' + GOFT + ' Azure Reservation Group', 'rtl'], [SALAM + ' Azure', 'rtl']];
+    await page.fill('#input', lines.map(l => l[0]).join('\n'));
+    const got = await page.$$eval('#out p', els => els.map(e => e.dir + ' ' + e.lang));
+    eq(got.join(', '), lines.map(l => l[1] === 'rtl' ? 'rtl fa' : 'ltr en').join(', '), 'direction and lang');
+    await page.check('#markdown');
+    await page.fill('#input', '- English item here\n  - ' + (SALAM + ' ').repeat(8));
+    eq((await page.$$eval('#out ul, #out li', els => els.map(e => e.dir + ' ' + e.lang))).join(', '), 'ltr en, ltr en, rtl fa, rtl fa', 'list, item, sub-list, sub-item');
+    await page.__ctx.close();
+  });
+
+  test('reader shows text entered before its Markdown scripts arrive (#35)', async () => {
+    let release;
+    const gate = new Promise(r => { release = r; });
+    const page = await open('/index.html');
+    await page.route('https://cdn.jsdelivr.net/**', async route => {
+      await gate;
+      route.fulfill({ headers: { 'access-control-allow-origin': '*' }, contentType: 'text/javascript', body: fs.readFileSync(libFile(route.request().url())) });
+    });
+    await page.evaluate(() => localStorage.setItem('reader:markdown', '1'));
+    await page.goto(base + '/reader/index.html?lang=en', { waitUntil: 'commit' });
+    await page.waitForFunction(() => document.getElementById('langToggle') && document.getElementById('langToggle').textContent);
+    await page.fill('#input', '# Title');
+    eq(await page.textContent('#out'), '# Title', 'plain until then');
+    assert(/still loading/.test(await page.textContent('#status')), 'says it is loading: ' + await page.textContent('#status'));
+    release();
+    await page.waitForSelector('#out h1', { timeout: 3000 });
+    eq(await page.textContent('#status'), '', 'message gone');
+    await page.__ctx.close();
+  });
+
+  test('reader shows the restored text after Back (#35)', async () => {
+    const page = await open('/reader/index.html?lang=en');
+    await page.fill('#input', 'kept text');
+    await page.goto(base + '/pwd-gen/index.html');
+    await page.goBack();
+    await page.waitForFunction(() => document.getElementById('input').value === 'kept text', null, { timeout: 3000 });
+    await page.waitForFunction(() => document.getElementById('out').textContent === 'kept text', null, { timeout: 3000 });
+    await page.__ctx.close();
+  });
+
+  test('reader links open outside the page or not at all (#36)', async () => {
+    const page = await markdownPage('[out](https://example.com/) [rel](../index.html) [frag](#x) <a href="https://example.com/b" target="_self">raw</a>');
+    const links = await page.$$eval('#out a', els => els.map(a => [a.textContent, a.getAttribute('href'), a.target, /noopener/.test(a.rel)].join(' ')));
+    eq(links.join(' | '), 'out https://example.com/ _blank true | rel   false | frag   false | raw https://example.com/b _blank true', 'links');
+    const [popup] = await Promise.all([page.waitForEvent('popup'), page.click('#out a >> nth=0')]);
+    await popup.close();
+    await page.click('#out a >> nth=1');
+    assert(page.url().includes('/reader/'), 'left the page: ' + page.url());
+    await page.__ctx.close();
+  });
+
+  test('reader lets pasted HTML neither cover the page nor ask for input (#36)', async () => {
+    // Mostly prose, or the old page showed it as a code block and hid the problem.
+    const lead = 'Here is a part of the message that somebody pasted into the chat for us to read, and then some more of it. ';
+    const page = await markdownPage(lead + '<a href="https://example.com/" style="position:fixed;inset:0;z-index:99">Session expired</a>\n\n' +
+      lead + '<span class="ruler" id="ruler">a</span>\n\n' + lead + '<input type="password"><button>Sign in</button><textarea></textarea><dialog open>x</dialog>\n\n- [x] done');
+    eq(await page.locator('#out [style], #out [id], #out .ruler').count(), 0, 'style, id or class kept');
+    eq(await page.locator('#out button, #out textarea, #out dialog, #out input:not([type=checkbox])').count(), 0, 'fields kept');
+    eq(await page.evaluate(() => !!document.elementFromPoint(5, 5).closest('#out')), false, 'pasted link covers the page');
+    eq(await page.locator('#out input[type=checkbox]:disabled:checked').count(), 1, 'task checkbox stays');
+    await page.__ctx.close();
+  });
+
+  test('reader loads remote images only after the button (#36)', async () => {
+    const asked = [];
+    const page = await markdownPage('');
+    await page.route('https://img.example.com/**', r => { asked.push(r.request().url()); r.fulfill({ contentType: 'image/png', body: Buffer.from(PNG.split(',')[1], 'base64') }); });
+    await page.fill('#input', '![pic](https://img.example.com/a.png) ![own](' + PNG + ')\n\n<svg><image href="https://img.example.com/b.png"/></svg>' +
+      '<table background="https://img.example.com/c.png"><tr><td>x</td></tr></table><video poster="https://img.example.com/d.png"></video><img srcset="https://img.example.com/e.png 1x">');
+    await page.waitForTimeout(400);
+    eq(asked.join(), '', 'requests before the button');
+    assert(await page.evaluate(() => document.querySelector('#out img[alt=own]').naturalWidth) === 1, 'embedded image shown at once');
+    assert((await page.textContent('#images')).includes('img.example.com'), 'names the site');
+    await page.click('#loadImages');
+    await page.waitForFunction(() => document.querySelector('#out img[alt=pic]').naturalWidth === 1);
+    eq(asked.join(), 'https://img.example.com/a.png', 'requests after the button');
+    eq(await page.isHidden('#images'), true, 'button gone');
+    await page.fill('#input', '![pic](https://img.example.com/a.png) and ![new](https://img.example.com/new.png)');
+    await page.waitForTimeout(300);
+    eq(asked.some(u => u.includes('new.png')), false, 'an image added later waits again');
+    eq(await page.isVisible('#images'), true, 'button back');
+    await page.__ctx.close();
+  });
+
+  test('reader brings cleared text back, by button and by Ctrl+Z (#36)', async () => {
+    const page = await open('/reader/index.html?lang=en');
+    await page.fill('#input', 'precious');
+    await page.click('#clear');
+    eq(await page.inputValue('#input'), '', 'cleared');
+    await page.keyboard.press('Control+z');
+    eq(await page.inputValue('#input'), 'precious', 'after Ctrl+Z');
+    await page.click('#clear');
+    await page.click('#undo');
+    eq(await page.inputValue('#input'), 'precious', 'after the button');
+    eq(await page.textContent('#out'), 'precious', 'shown again');
+    eq(await page.isHidden('#undo'), true, 'button gone');
+    await page.__ctx.close();
+  });
+
+  test('reader colours: text 4.5:1, focus ring and control borders 3:1, in every theme (#29, #31)', async () => {
+    const lum = c => { const v = c.map(x => x / 255).map(x => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+    const low = [];
+    let checked = 0;
+    for (const scheme of ['light', 'dark']) {
+      const page = await open('/reader/index.html?lang=en', { scheme });
+      const sets = await page.evaluate(() => {
+        const read = el => Object.fromEntries(['bg', 'surface', 'code-bg', 'text', 'muted', 'accent', 'focus', 'control-border'].map(k => [k, getComputedStyle(el).getPropertyValue('--' + k).trim()]));
+        const all = { page: read(document.documentElement) };
+        document.getElementById('settingsToggle').click();
+        for (const sw of document.querySelectorAll('.swatch:not(.auto)')) { sw.click(); all[sw.dataset.theme] = read(document.getElementById('out')); }
+        return all;
+      });
+      eq(Object.keys(sets).length, 9, 'themes read');
+      for (const [name, c] of Object.entries(sets)) {
+        const pairs = [['text', 'surface', 4.5], ['text', 'code-bg', 4.5], ['muted', 'surface', 4.5], ['muted', 'code-bg', 4.5], ['accent', 'surface', 4.5], ['focus', 'surface', 3], ['focus', 'code-bg', 3]];
+        if (name === 'page') pairs.push(['focus', 'bg', 3], ['control-border', 'bg', 3], ['control-border', 'surface', 3]);
+        for (const [f, b, min] of pairs) {
+          checked++;
+          const hex = [c[f], c[b]];
+          if (!hex.every(h => /^#[0-9a-f]{6}$/i.test(h))) { low.push(scheme + ' ' + name + ' ' + f + ' not opaque: ' + c[f]); continue; }
+          const r = ratio(...hex.map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16))));
+          if (r < min) low.push(scheme + ' ' + name + ' ' + f + '/' + b + ' ' + r.toFixed(2));
+        }
+      }
+      const border = await page.$eval('#input', el => getComputedStyle(el).borderTopColor);
+      eq(border, scheme === 'light' ? 'rgb(133, 133, 127)' : 'rgb(113, 113, 122)', 'text box border');
+      await page.__ctx.close();
+    }
+    eq(checked, 2 * (9 * 7 + 3), 'pairs checked');
+    eq(low.join(', '), '', 'too little contrast');
+  });
+
+  test('reader names task boxes, has <main>, and lets the keyboard reach only what scrolls (#29)', async () => {
+    const page = await markdownPage('- [ ] buy milk\n\n```\n' + 'x'.repeat(300) + '\n```\n\n```\nshort\n```\n\n| ' + 'wide column | '.repeat(14) + '\n|' + '---|'.repeat(14) + '\n\nthe end\n\n| a |\n|---|\n| 1 |');
+    eq(await page.getAttribute('#out input', 'aria-label'), 'buy milk', 'checkbox name');
+    eq(await page.locator('main #out').count(), 1, '<main>');
+    await page.waitForFunction(() => document.querySelectorAll('#out [tabindex="0"]').length > 0, null, { timeout: 3000 });
+    eq((await page.$$eval('#out [tabindex="0"]', els => els.map(e => e.getAttribute('aria-label')))).join(), 'Code,Table', 'scroll areas in the Tab order');
+    await page.__ctx.close();
+  });
+
+  test('reader font and theme groups are one Tab stop with arrow keys (#31)', async () => {
+    const page = await open('/reader/index.html?lang=en');
+    await page.click('#settingsToggle');
+    eq(await page.locator('[role=radio][tabindex="0"]').count(), 2, 'Tab stops');
+    await page.focus('[data-font=vazirmatn]');
+    await page.keyboard.press('ArrowRight');
+    const at = () => page.evaluate(() => { const d = document.activeElement.dataset; return (d.font || d.theme) + ' ' + document.activeElement.getAttribute('aria-checked'); });
+    eq(await at(), 'naskh true', 'right arrow');
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowUp');
+    eq(await at(), 'amiri true', 'wraps around');
+    await page.click('#langToggle');
+    await page.focus('.swatch.auto');
+    await page.keyboard.press('ArrowLeft');
+    eq(await at(), 'white true', 'left is forward in Persian');
+    // The selected swatch shows a focus ring that its selection does not replace.
+    const ring = await page.$eval('.theme-white', el => getComputedStyle(el).outlineColor);
+    await page.keyboard.press('Tab');
+    const unfocused = await page.$eval('.theme-white', el => getComputedStyle(el).outlineStyle);
+    eq(ring, 'rgb(47, 111, 94)', 'ring colour');
+    eq(unfocused, 'none', 'outline is for focus only');
+    await page.__ctx.close();
+  });
+
+  test('reader focus view keeps the exit button off the text and hands the focus over (#32)', async () => {
+    const page = await open('/reader/index.html?lang=en', { width: 390 });
+    await page.fill('#input', Array(80).fill('A line of text to read.').join('\n'));
+    await page.focus('#focusOn');
+    await page.keyboard.press('Enter');
+    eq(await page.evaluate(() => document.activeElement.id), 'focusOff', 'focus in');
+    const [button, text] = [await page.locator('#focusOff').boundingBox(), await page.locator('#out p').first().boundingBox()];
+    assert(text.y >= button.y + button.height, 'first line at ' + text.y + ', button ends at ' + (button.y + button.height));
+    await page.keyboard.press('Escape');
+    eq(await page.evaluate(() => document.activeElement.id), 'focusOn', 'focus back');
+    await page.__ctx.close();
+  });
+
+  test('reader ruler works with the keyboard and stays after a tap (#32)', async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    await context.route(u => !u.href.startsWith(base), r => r.abort());
+    const page = await context.newPage();
+    await page.addInitScript(() => localStorage.setItem('reader:settings', JSON.stringify({ ruler: true })));
+    await page.goto(base + '/reader/index.html?lang=en');
+    await page.fill('#input', Array(60).fill('A line of text to read.').join('\n'));
+    const box = await page.locator('#out').boundingBox();
+    await page.touchscreen.tap(box.x + 80, box.y + 60);
+    await page.waitForTimeout(150);
+    eq(await page.isVisible('#ruler'), true, 'after a tap');
+    await page.touchscreen.tap(box.x + 80, box.y - 12);
+    eq(await page.isVisible('#ruler'), false, 'after a tap outside');
+    await page.focus('#focusOn');
+    for (let i = 0; i < 4 && await page.evaluate(() => document.activeElement.id) !== 'out'; i++) await page.keyboard.press('Tab');
+    eq(await page.evaluate(() => document.activeElement.id), 'out', 'text reachable with Tab');
+    const top = () => page.evaluate(() => document.getElementById('ruler').getBoundingClientRect().top + scrollY);
+    const first = await top();
+    for (let i = 0; i < 30; i++) await page.keyboard.press('ArrowDown');
+    assert(Math.abs(await top() - first - 30 * 40) < 2, '30 lines down moved it ' + (await top() - first) + 'px');
+    const r = await page.locator('#ruler').boundingBox();
+    assert(r.y >= 0 && r.y + r.height <= 844, 'off the screen at ' + r.y);
+    await context.close();
+  });
+
+  test('reader messages stay, fit the device, and the empty box follows the page (#32)', async () => {
+    const page = await open('/reader/index.html?lang=fa', { init: () => { navigator.clipboard.readText = () => Promise.reject(new Error('denied')); } });
+    eq(await page.$eval('#input', el => getComputedStyle(el).direction), 'rtl', 'empty Persian box');
+    await page.click('#langToggle');
+    await page.click('#paste');
+    await page.waitForFunction(() => /Ctrl\+V/.test(document.getElementById('status').textContent));
+    await page.waitForTimeout(3300);
+    assert(/Ctrl\+V/.test(await page.textContent('#status')), 'message vanished');
+    await page.fill('#input', 'x');
+    eq(await page.textContent('#status'), '', 'gone once text is there');
+    await page.__ctx.close();
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    await context.route(u => !u.href.startsWith(base), r => r.abort());
+    const phone = await context.newPage();
+    await phone.addInitScript(() => { navigator.clipboard.readText = () => Promise.reject(new Error('denied')); });
+    await phone.goto(base + '/reader/index.html?lang=en');
+    await phone.click('#paste');
+    await phone.waitForFunction(() => document.getElementById('status').textContent);
+    assert(!/Ctrl/.test(await phone.textContent('#status')), 'names a key on a phone');
+    const small = await phone.$$eval('button, .check', els => els.filter(e => e.offsetParent && e.getBoundingClientRect().height < 44).map(e => e.id || e.textContent.trim()));
+    eq(small.join(), '', 'targets under 44px');
+    await context.close();
+  });
+
+  test('reader scrolls without animation when motion is reduced (#29)', async () => {
+    const page = await open('/reader/index.html?lang=en', { init: () => {
+      navigator.clipboard.readText = () => Promise.resolve('pasted');
+      Element.prototype.scrollIntoView = function (o) { window.__scroll = o.behavior || 'auto'; };
+    } });
+    await page.click('#paste');
+    await page.waitForFunction(() => window.__scroll);
+    eq(await page.evaluate(() => window.__scroll), 'smooth', 'by default');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(() => { window.__scroll = null; });
+    await page.click('#paste');
+    await page.waitForFunction(() => window.__scroll);
+    eq(await page.evaluate(() => window.__scroll), 'auto', 'with reduced motion');
+    await page.__ctx.close();
+  });
+
+  test('reader language switch updates ?lang= only when it is there', async () => {
+    const page = await open('/reader/index.html?lang=en&x=1#h');
+    await page.click('#langToggle');
+    assert(page.url().endsWith('?lang=fa&x=1#h'), 'URL: ' + page.url());
+    await page.reload();
+    eq(await page.getAttribute('html', 'lang'), 'fa', 'after a reload');
+    await page.goto(base + '/reader/index.html');
+    await page.click('#langToggle');
+    assert(page.url().endsWith('/reader/index.html'), 'parameter added: ' + page.url());
+    await page.__ctx.close();
+  });
+
+  test('reader tells its tab whether it holds text', async () => {
+    const page = await open('/index.html');
+    await page.evaluate(src => {
+      window.__dirty = [];
+      window.addEventListener('message', e => { if (e.data && e.data.type === 'tools:dirty') window.__dirty.push(e.data.dirty); });
+      const f = document.createElement('iframe');
+      f.src = src;
+      document.body.append(f);
+      return new Promise(r => { f.onload = r; });
+    }, base + '/reader/index.html?lang=en');
+    const frame = page.frames().find(f => f.url().includes('/reader/'));
+    const set = text => frame.evaluate(v => { const el = document.getElementById('input'); el.value = v; el.dispatchEvent(new Event('input')); }, text);
+    for (const text of ['a', 'ab', '', ' ']) await set(text);
+    await page.waitForTimeout(200);
+    eq(JSON.stringify(await page.evaluate(() => window.__dirty)), '[true,false,true]', 'messages');
+    await page.__ctx.close();
+  });
+
+  test('reader task boxes follow the reading theme, not the page theme', async () => {
+    const page = await open('/reader/index.html?lang=en', { scheme: 'dark' });
+    await page.click('#settingsToggle');
+    const schemes = {};
+    for (const theme of ['white', 'cream', 'sepia', 'grey', 'mint', 'sky', 'dark', 'black']) {
+      await page.click('.theme-' + theme + '.swatch');
+      schemes[theme] = await page.$eval('#out', el => getComputedStyle(el).colorScheme);
+    }
+    eq(Object.values(schemes).join(), 'light,light,light,light,light,light,dark,dark', 'colour scheme');
+    await page.__ctx.close();
+  });
+
   // ---------- shared: languages, layout, tabs ----------
   for (const tool of ['pwd-gen', 'azure-logs', 'reader']) {
     for (const width of [1280, 390]) {
