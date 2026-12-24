@@ -1,14 +1,9 @@
 # Keep .assetsignore and .dockerignore identical: both decide which repo files are the site.
-.git
-.github
-.gitignore
-.assetsignore
-.dockerignore
-.wrangler
+# Every dotfile: a local .claude/ or .env must never reach the site or the image.
+.*
 *.md
 LICENSE
 Dockerfile
 wrangler.jsonc
 scripts
 tests
-.impeccable

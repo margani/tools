@@ -22,7 +22,8 @@
     --border: #e2e0da;
     --accent: #2f6f5e;
     --accent-text: #ffffff;
-    --focus: #2f6f5e55;
+    --focus: #2f6f5e;
+    --control-border: #85857f;
     --code-bg: #f1efe9;
     --radius: 14px;
     --weak: #b4232a;
@@ -39,7 +40,8 @@
       --border: #333338;
       --accent: #6cc4a8;
       --accent-text: #0f1f1a;
-      --focus: #6cc4a855;
+      --focus: #6cc4a8;
+      --control-border: #71717a;
       --code-bg: #26262a;
       --weak: #f08080;
       --fair: #e0b050;
@@ -57,11 +59,13 @@
     overflow-wrap: anywhere;
   }
   .wrap { max-width: 640px; margin: 0 auto; padding: 20px 16px 48px; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  /* wrap-reverse: when the row is too narrow the links go above the title, not
+     between it and the intro. */
+  header { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap-reverse; }
   h1 { font-size: 1.5rem; margin: 0; }
   .back { color: var(--muted); text-decoration: none; font-size: .95rem; }
   .back:hover { color: var(--accent); }
-  .header-end { display: inline-flex; align-items: center; gap: 12px; }
+  .header-end { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 12px; }
   .lang-toggle { min-height: 32px; padding: 2px 12px; font-size: .85rem; color: var(--muted); }
   .embedded .back, .embedded .lang-toggle { display: none; }
   .lead { color: var(--muted); margin: 4px 0 16px; }
@@ -78,7 +82,7 @@
   }
   button:hover { border-color: var(--accent); }
   button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
-  button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
   .card {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -86,7 +90,8 @@
     padding: 16px 18px;
     margin: 0 0 16px;
   }
-  /* The password is Latin and symbols in any UI language, so it is always LTR. */
+  /* The password is Latin and symbols in any UI language, so it is always LTR.
+     A textarea, because an input cuts a long password off at the box's edge. */
   .output {
     display: block;
     width: 100%;
@@ -95,10 +100,14 @@
     font-size: 1.15rem;
     color: var(--text);
     background: var(--code-bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--control-border);
     border-radius: 10px;
     direction: ltr;
     text-align: left;
+    line-height: 1.5;
+    word-break: break-all;
+    resize: none;
+    overflow: hidden;
   }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
   .meter { height: 8px; margin-top: 14px; background: var(--code-bg); border-radius: 999px; overflow: hidden; }
@@ -118,7 +127,7 @@
     font: inherit;
     color: var(--text);
     background: var(--bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--control-border);
     border-radius: 10px;
     text-align: center;
   }
@@ -128,6 +137,12 @@
   .check code { font-size: .85em; color: var(--muted); direction: ltr; unicode-bidi: isolate; }
   .warn { color: var(--weak); font-size: .9rem; margin: 0; min-height: 0; }
   .warn:empty { display: none; }
+  @media (max-width: 30em) { h1 { font-size: 1.25rem; } }
+  @media (pointer: coarse) {
+    button, .lang-toggle, .range input[type], .check { min-height: 44px; }
+    .back { display: inline-flex; align-items: center; min-height: 44px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .meter span { transition: none; } }
   footer { margin-top: 28px; color: var(--muted); font-size: .85rem; }
 </style>
 </head>
@@ -140,10 +155,12 @@
       <a class="back" href="../index.html" data-i18n="back">همه‌ی ابزارها ←</a>
     </span>
   </header>
+
+  <main>
   <p class="lead" data-i18n="lead">رمزهای تصادفی و قوی، ساخته‌شده در همین مرورگر.</p>
 
   <section class="card" data-i18n-aria="result" aria-label="رمز">
-    <input class="output" id="output" type="text" readonly autocomplete="off" spellcheck="false" data-i18n-aria="password" aria-label="رمز ساخته‌شده">
+    <textarea class="output" id="output" rows="1" readonly autocomplete="off" spellcheck="false" data-i18n-aria="password" aria-label="رمز ساخته‌شده"></textarea>
     <div class="meter" aria-hidden="true"><span id="meterFill"></span></div>
     <p class="strength" id="strength" aria-live="polite"></p>
     <div class="actions">
@@ -166,25 +183,32 @@
       <label class="check"><input type="checkbox" id="upper" checked> <span data-i18n="upper">حروف بزرگ</span> <code>A–Z</code></label>
       <label class="check"><input type="checkbox" id="digits" checked> <span data-i18n="digits">رقم‌ها</span> <code>0–9</code></label>
       <label class="check"><input type="checkbox" id="symbols" checked> <span data-i18n="symbols">نمادها</span> <code>!@#$%…</code></label>
+      <label class="check"><input type="checkbox" id="shellSafe"> <span data-i18n="shellSafe">فقط نمادهای امن در شل</span> <code>%+,./:@_</code></label>
       <label class="check"><input type="checkbox" id="noAmbiguous"> <span data-i18n="noAmbiguous">بدون نویسه‌های هم‌شکل</span> <code>Il1O0o</code></label>
       <label class="check"><input type="checkbox" id="eachSet" checked> <span data-i18n="eachSet">از هر دسته دست‌کم یکی</span></label>
     </div>
     <p class="warn" id="warn" role="alert"></p>
   </section>
+  </main>
 
   <footer data-i18n="footer">رمز با crypto.getRandomValues در همین مرورگر ساخته می‌شود؛ نه ذخیره می‌شود و نه به جایی فرستاده می‌شود.</footer>
 </div>
 
 <script>
   'use strict';
-  // Character sets. Symbols avoid quotes, backslash and space, which break
-  // when a password is pasted into a shell, a .env file or JSON.
+  // Character sets. Symbols avoid quotes, backslash, backtick and space, so a
+  // password can sit inside a quoted string or JSON. They are not safe
+  // unquoted in a shell ($ & ; # ! and more); SHELL_SAFE is.
   const SETS = {
     lower: 'abcdefghijklmnopqrstuvwxyz',
     upper: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
     digits: '0123456789',
     symbols: '!#$%&()*+,-./:;<=>?@[]^_{|}~',
   };
+  // Taken literally by sh, bash and zsh anywhere in an unquoted word. Left out
+  // although nearly safe: - (a leading one reads as an option), = (zsh expands
+  // a leading one), ^ and ~.
+  const SHELL_SAFE = '%+,./:@_';
   const AMBIGUOUS = 'Il1O0o|';
 
   // Uniform integer in [0, n) from the CSPRNG. Plain `v % n` favours the low
@@ -204,7 +228,7 @@
     const out = [];
     for (const key of Object.keys(SETS)) {
       if (!opts[key]) continue;
-      let chars = SETS[key];
+      let chars = key === 'symbols' && opts.shellSafe ? SHELL_SAFE : SETS[key];
       if (opts.noAmbiguous) chars = [...chars].filter(c => !AMBIGUOUS.includes(c)).join('');
       out.push(chars);
     }
@@ -228,12 +252,32 @@
     return chars.join('');
   }
 
-  // Entropy of the generator, not of the string: length × log2(pool size).
-  // The each-set rule lowers it slightly; for the lengths offered the
-  // difference is under a bit, so the bar stays honest.
+  // Entropy of the generator, not of the string: length × log2(pool size)
+  // for free draws. The each-set rule costs about 4 bits at length 4, so it is
+  // counted: with m sets of sizes s_i in a pool of n, a password holding k_i
+  // characters of set i comes up with probability
+  //   (L-m)!/L! × Π(k_i / s_i) × n^-(L-m),   k_i = 1 + Binomial(L-m, s_i/n),
+  // and this is the mean of -log2 of that.
   function entropyBits(opts) {
-    const size = pools(opts).join('').length;
-    return size > 1 ? opts.length * Math.log2(size) : 0;
+    const sizes = pools(opts).map(s => s.length);
+    const n = sizes.reduce((a, b) => a + b, 0);
+    const m = sizes.length, L = opts.length;
+    if (n < 2) return 0;
+    if (!opts.eachSet || m < 2 || L < m) return L * Math.log2(n);
+    const free = L - m;
+    let bits = free * Math.log2(n);
+    for (let i = 0; i < m; i++) bits += Math.log2(L - i);
+    for (const size of sizes) {
+      const p = size / n;
+      let prob = (1 - p) ** free; // of k extra characters from this set
+      let meanLog = 0;
+      for (let k = 0; k <= free; k++) {
+        meanLog += prob * Math.log2(k + 1);
+        prob *= (free - k) / (k + 1) * p / (1 - p);
+      }
+      bits += Math.log2(size) - meanLog;
+    }
+    return bits;
   }
   function level(bits) {
     if (bits < 45) return 'weak';
@@ -258,12 +302,14 @@
       upper: 'حروف بزرگ',
       digits: 'رقم‌ها',
       symbols: 'نمادها',
+      shellSafe: 'فقط نمادهای امن در شل',
       noAmbiguous: 'بدون نویسه‌های هم‌شکل',
       eachSet: 'از هر دسته دست‌کم یکی',
       footer: 'رمز با crypto.getRandomValues در همین مرورگر ساخته می‌شود؛ نه ذخیره می‌شود و نه به جایی فرستاده می‌شود.',
       noSet: 'دست‌کم یک دسته از نویسه‌ها را انتخاب کنید.',
       copied: 'کپی شد ✓',
       copyFailed: 'مرورگر اجازه‌ی کپی نداد؛ رمز را انتخاب و با Ctrl+C کپی کنید.',
+      copyFailedTouch: 'مرورگر اجازه‌ی کپی نداد؛ انگشت را روی رمز نگه دارید و «کپی» را بزنید.',
       strength: (lvl, bits) => 'قدرت: ' + lvl + ' · حدود ' + bits + ' بیت',
       weak: 'ضعیف', fair: 'متوسط', good: 'خوب', strong: 'قوی',
     },
@@ -281,12 +327,14 @@
       upper: 'Uppercase',
       digits: 'Digits',
       symbols: 'Symbols',
+      shellSafe: 'Shell-safe symbols only',
       noAmbiguous: 'No look-alike characters',
       eachSet: 'At least one of each',
       footer: 'Passwords are made with crypto.getRandomValues in this browser; they are never stored or sent anywhere.',
       noSet: 'Choose at least one character set.',
       copied: 'Copied ✓',
       copyFailed: 'The browser did not allow copying; select the password and press Ctrl+C.',
+      copyFailedTouch: 'The browser did not allow copying; press and hold the password, then choose Copy.',
       strength: (lvl, bits) => 'Strength: ' + lvl + ' · about ' + bits + ' bits',
       weak: 'weak', fair: 'fair', good: 'good', strong: 'strong',
     },
@@ -308,12 +356,17 @@
   const $ = id => document.getElementById(id);
   const output = $('output'), statusEl = $('status'), warnEl = $('warn');
   const lengthRange = $('length'), lengthNum = $('lengthNum');
-  const boxes = ['lower', 'upper', 'digits', 'symbols', 'noAmbiguous', 'eachSet'];
+  const boxes = ['lower', 'upper', 'digits', 'symbols', 'shellSafe', 'noAmbiguous', 'eachSet'];
 
   // Only the options are remembered, never a password.
   const OPTS_KEY = 'pwd-gen:options';
+  // valueAsNumber, not parseInt: a number box accepts 1e2, which parseInt reads as 1.
+  function readLength() {
+    const n = lengthNum.valueAsNumber;
+    return Number.isNaN(n) ? 20 : Math.min(128, Math.max(4, Math.round(n)));
+  }
   function readOpts() {
-    const opts = { length: Math.min(128, Math.max(4, parseInt(lengthNum.value, 10) || 20)) };
+    const opts = { length: readLength() };
     for (const id of boxes) opts[id] = $(id).checked;
     return opts;
   }
@@ -329,11 +382,19 @@
     try { localStorage.setItem(OPTS_KEY, JSON.stringify(opts)); } catch (e) {}
   }
 
-  let statusTimer = 0;
-  function say(msg) {
-    statusEl.textContent = msg;
+  // Takes a STRINGS key, so the message can follow a language switch. A
+  // failure stays until the next action: it holds instructions to read.
+  let statusTimer = 0, statusKey = '';
+  function say(key, keep) {
+    statusKey = key;
+    statusEl.textContent = key && t(key);
     clearTimeout(statusTimer);
-    if (msg) statusTimer = setTimeout(() => { statusEl.textContent = ''; }, 2500);
+    if (key && !keep) statusTimer = setTimeout(() => say(''), 2500);
+  }
+
+  function fitOutput() {
+    output.style.height = 'auto';
+    output.style.height = output.scrollHeight + output.offsetHeight - output.clientHeight + 'px';
   }
 
   function showStrength(opts) {
@@ -358,6 +419,9 @@
     warnEl.textContent = ok ? '' : t('noSet');
     output.value = ok ? generate(opts) : '';
     $('copy').disabled = !ok;
+    $('shellSafe').disabled = !opts.symbols;
+    fitOutput();
+    say('');
     showStrength(opts);
   }
 
@@ -365,10 +429,10 @@
     if (!output.value) return;
     try {
       await navigator.clipboard.writeText(output.value);
-      say(t('copied'));
+      say('copied');
     } catch (e) {
       output.select();
-      say(t('copyFailed'));
+      say(matchMedia('(pointer: coarse)').matches ? 'copyFailedTouch' : 'copyFailed', true);
     }
   }
 
@@ -384,12 +448,19 @@
     langToggle.lang = lang === 'fa' ? 'en' : 'fa';
     const opts = readOpts();
     warnEl.textContent = pools(opts).length ? '' : t('noSet');
+    if (statusKey) statusEl.textContent = t(statusKey);
     showStrength(opts);
   }
   function setLang(next, remember) {
     if (next !== 'fa' && next !== 'en') return;
     lang = next;
     if (remember) try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
+    // Otherwise the old ?lang= would beat this choice after a reload (#37).
+    const url = new URL(location.href);
+    if (url.searchParams.has('lang')) {
+      url.searchParams.set('lang', lang);
+      try { history.replaceState(history.state, '', url); } catch (e) {}
+    }
     applyLang();
   }
   $('langToggle').addEventListener('click', () => setLang(lang === 'fa' ? 'en' : 'fa', true));
@@ -404,8 +475,7 @@
 
   lengthRange.addEventListener('input', () => { lengthNum.value = lengthRange.value; refresh(); });
   lengthNum.addEventListener('change', () => {
-    const n = Math.min(128, Math.max(4, parseInt(lengthNum.value, 10) || 20));
-    lengthNum.value = lengthRange.value = n;
+    lengthNum.value = lengthRange.value = readLength();
     refresh();
   });
   for (const id of boxes) $(id).addEventListener('change', refresh);
@@ -413,11 +483,16 @@
   $('copy').addEventListener('click', copy);
 
   // Exposed for tests/tools.test.cjs; holds no state worth stealing.
-  window.pwdGen = { randomInt, generate, entropyBits, level, SETS, AMBIGUOUS };
+  window.pwdGen = { randomInt, generate, entropyBits, level, SETS, SHELL_SAFE, AMBIGUOUS };
 
   loadOpts();
   applyLang();
   refresh();
+  // The width changes with the window, and from nothing when a tab is shown.
+  let outputWidth = 0;
+  new ResizeObserver(() => {
+    if (output.clientWidth !== outputWidth) { outputWidth = output.clientWidth; fitOutput(); }
+  }).observe(output);
 </script>
 </body>
 </html>
