@@ -380,6 +380,11 @@
       if (CONTAINER_RE.test(first)) out.container = first;
       text = u.search;
     }
+    // Anything else around a token (a connection string, a label, a "//host")
+    // names an account or cloud this function did not read, and the token would
+    // go to whatever account is typed (#34). So a token is name=value pairs only.
+    else if (/sig=/i.test(text) && !/^[?&]?[a-z]+=[^&;\s]*(&([a-z]+=[^&;\s]*)?)*$/i.test(text)) out.error = 'errInput';
+    else if (/:\/\/|\.(windows\.net|chinacloudapi\.cn|usgovcloudapi\.net|cloudapi\.de)/i.test(text) && !/^[?&]?s[a-z]+=/i.test(text)) out.error = 'errInput';
     out.sas = text.replace(/^[?&]+/, '');
     if (/%(?![0-9a-f]{2})/i.test(out.sas)) out.error = 'errEscape';
     return out;
@@ -590,6 +595,7 @@
       largeWarn: size => 'حجم این فایل زیاد است (' + ltr(size) + ') و ممکن است صفحه را کند یا متوقف کند. برای ادامه «با این حال بارگذاری کن» را بزنید.',
       largeLeft: n => 'فایل‌های بزرگ بارگذاری نشدند (' + n + ')؛ هر کدام را جدا بارگذاری کنید.',
       errUrl: 'نشانی SAS خراب است؛ آن را دوباره کامل کپی کنید.',
+      errInput: 'فقط توکن SAS یا نشانی SAS را بچسبانید، بدون چیز دیگری در کنارش (نه connection string).',
       errEscape: 'توکن SAS خراب است؛ یک کد درصدی (مثل ' + ltr('%3D') + ') در آن ناقص است. دوباره کپی کنید.',
       errHost: host => 'نشانی SAS به ' + ltr(host) + ' اشاره می‌کند؛ این ابزار فقط با ' + ltr('<account>.blob.core.windows.net') + ' (ابر عمومی Azure) کار می‌کند. هیچ درخواستی فرستاده نشد.',
       errSecondary: 'نشانی ثانویه (' + ltr('-secondary') + ') پشتیبانی نمی‌شود؛ نشانی اصلی حساب را بدهید. هیچ درخواستی فرستاده نشد.',
@@ -660,6 +666,7 @@
       largeWarn: size => 'This blob is large (' + size + ') and may slow down or crash the page. Press "Load anyway" to go on.',
       largeLeft: n => n === '1' ? '1 large blob was left out; load it on its own.' : n + ' large blobs were left out; load them one by one.',
       errUrl: 'The SAS URL is damaged; copy the whole URL again.',
+      errInput: 'Paste only the SAS token or the SAS URL, with nothing around it (not a connection string).',
       errEscape: 'The SAS token is damaged: a percent code (such as %3D) in it is cut off. Copy it again.',
       errHost: host => 'The SAS URL points to ' + host + '; this tool only works with <account>.blob.core.windows.net (the public Azure cloud). No request was sent.',
       errSecondary: 'The secondary endpoint (-secondary) is not supported; use the primary address of the account. No request was sent.',
@@ -1350,14 +1357,13 @@
   function setLang(next, remember) {
     if (next !== 'fa' && next !== 'en') return;
     lang = next;
-    if (remember) {
-      try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
-      // ?lang= beats the stored choice, so a reload would undo the switch.
-      const u = new URL(location.href);
-      if (u.searchParams.has('lang')) {
-        u.searchParams.set('lang', lang);
-        try { history.replaceState(history.state, '', u); } catch (e) {}
-      }
+    if (remember) try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
+    // ?lang= beats the stored choice, so a reload would undo the switch, also
+    // one made on another page (#37).
+    const u = new URL(location.href);
+    if (u.searchParams.has('lang')) {
+      u.searchParams.set('lang', lang);
+      try { history.replaceState(history.state, '', u); } catch (e) {}
     }
     applyLang();
   }
