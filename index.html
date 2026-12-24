@@ -3,8 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ابزارها</title>
-<meta name="description" content="Small single-page tools for everyday tasks, in Persian and English.">
+<title>ابزارها | Tools</title>
+<meta name="description" content="ابزارهای کوچک یک‌صفحه‌ای برای کارهای روزمره، به فارسی و انگلیسی. Small single-page tools for everyday tasks, in Persian and English.">
+<link rel="canonical" href="https://tools.whosane.dev/">
+<link rel="alternate" hreflang="fa" href="https://tools.whosane.dev/?lang=fa">
+<link rel="alternate" hreflang="en" href="https://tools.whosane.dev/?lang=en">
+<link rel="alternate" hreflang="x-default" href="https://tools.whosane.dev/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://tools.whosane.dev/">
+<meta property="og:title" content="ابزارها | Tools">
+<meta property="og:description" content="ابزارهای کوچک یک‌صفحه‌ای برای کارهای روزمره، به فارسی و انگلیسی. Small single-page tools for everyday tasks, in Persian and English.">
+<meta property="og:image" content="https://tools.whosane.dev/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f6f5e'/%3E%3Cpath d='M7 9h18M7 16h12M7 23h15' stroke='%23fff' stroke-width='3.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141416" media="(prefers-color-scheme: dark)">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;700&display=swap" rel="stylesheet">
@@ -270,6 +283,7 @@
   const STRINGS = {
     fa: {
       title: 'ابزارها',
+      desc: 'ابزارهای کوچک یک‌صفحه‌ای برای کارهای روزمره، به فارسی و انگلیسی.',
       home: 'ابزارها',
       tabs: 'تب‌ها',
       lead: 'ابزارهای کوچک یک‌صفحه‌ای برای کارهای روزمره، بدون ثبت‌نام و بدون ردیابی.',
@@ -290,6 +304,7 @@
     },
     en: {
       title: 'Tools',
+      desc: 'Small single-page tools for everyday tasks, in Persian and English.',
       home: 'Tools',
       tabs: 'Tabs',
       lead: 'Small single-page tools for everyday tasks, with no sign-up and no tracking.',
@@ -395,6 +410,10 @@
     root.lang = lang;
     root.dir = lang === 'fa' ? 'rtl' : 'ltr';
     document.title = t('title');
+    document.querySelector('meta[name="description"]').content = t('desc');
+    // Each ?lang= address is its own canonical, or the hreflang pair is ignored (#30).
+    const asked = new URLSearchParams(location.search).has('lang');
+    document.querySelector('link[rel="canonical"]').href = 'https://tools.whosane.dev/' + (asked ? '?lang=' + lang : '');
     for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
     for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
     applyLayout();

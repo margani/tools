@@ -9,8 +9,21 @@
      account; that rests on this page loading no third-party script and never
      treating log content as HTML. The script checks the account itself. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src https://*.blob.core.windows.net; img-src data:; base-uri 'none'; form-action 'none'">
-<title>لاگ‌های Azure</title>
-<meta name="description" content="Read Azure Monitor resource logs from your storage account in the browser, grouped by resource. Nothing goes through a server.">
+<title>لاگ‌های Azure | Azure logs</title>
+<meta name="description" content="لاگ‌های منابع Azure Monitor را از حساب ذخیره‌سازی خود در مرورگر بخوانید؛ چیزی از سرور دیگری نمی‌گذرد. Read Azure Monitor resource logs from your storage account in the browser, grouped by resource. Nothing goes through a server.">
+<link rel="canonical" href="https://tools.whosane.dev/azure-logs/">
+<link rel="alternate" hreflang="fa" href="https://tools.whosane.dev/azure-logs/?lang=fa">
+<link rel="alternate" hreflang="en" href="https://tools.whosane.dev/azure-logs/?lang=en">
+<link rel="alternate" hreflang="x-default" href="https://tools.whosane.dev/azure-logs/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://tools.whosane.dev/azure-logs/">
+<meta property="og:title" content="لاگ‌های Azure | Azure logs">
+<meta property="og:description" content="لاگ‌های منابع Azure Monitor را از حساب ذخیره‌سازی خود در مرورگر بخوانید؛ چیزی از سرور دیگری نمی‌گذرد. Read Azure Monitor resource logs from your storage account in the browser, grouped by resource. Nothing goes through a server.">
+<meta property="og:image" content="https://tools.whosane.dev/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f6f5e'/%3E%3Cpath d='M7 9h18M7 16h12M7 23h15' stroke='%23fff' stroke-width='3.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141416" media="(prefers-color-scheme: dark)">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;700&display=swap" rel="stylesheet">
@@ -539,6 +552,7 @@
   const STRINGS = {
     fa: {
       title: 'لاگ‌های Azure',
+      desc: 'لاگ‌های منابع Azure Monitor را از حساب ذخیره‌سازی خود در مرورگر بخوانید؛ چیزی از سرور دیگری نمی‌گذرد.',
       back: 'همه‌ی ابزارها ←',
       lead: 'لاگ‌های منابع Azure Monitor را مستقیم از حساب ذخیره‌سازی خودتان بخوانید، دسته‌بندی‌شده بر اساس منبع. مرورگر مستقیم با Azure حرف می‌زند و هیچ چیز از سرور ما رد نمی‌شود.',
       setup: 'پیش از شروع: CORS و توکن SAS',
@@ -608,6 +622,7 @@
     },
     en: {
       title: 'Azure logs',
+      desc: 'Read Azure Monitor resource logs from your storage account in the browser, grouped by resource. Nothing goes through a server.',
       back: '← All tools',
       lead: 'Read Azure Monitor resource logs straight from your own storage account, grouped by resource. Your browser talks to Azure directly; nothing goes through our server.',
       setup: 'Before you start: CORS and the SAS token',
@@ -1315,6 +1330,10 @@
     root.lang = lang;
     root.dir = lang === 'fa' ? 'rtl' : 'ltr';
     document.title = t('title');
+    document.querySelector('meta[name="description"]').content = t('desc');
+    // Each ?lang= address is its own canonical, or the hreflang pair is ignored (#30).
+    const asked = new URLSearchParams(location.search).has('lang');
+    document.querySelector('link[rel="canonical"]').href = 'https://tools.whosane.dev/azure-logs/' + (asked ? '?lang=' + lang : '');
     for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
     for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
     for (const el of document.querySelectorAll('[data-lang]')) el.hidden = el.dataset.lang !== lang;

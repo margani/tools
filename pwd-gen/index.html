@@ -7,8 +7,21 @@
 <!-- The page makes no requests of its own; the CSP keeps it that way (no
      connect-src), so a generated password has nowhere to go. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data:; base-uri 'none'; form-action 'none'">
-<title>ساخت رمز</title>
-<meta name="description" content="Generate strong random passwords in the browser with crypto.getRandomValues. Nothing is stored or sent.">
+<title>ساخت رمز | Password generator</title>
+<meta name="description" content="ساخت رمز تصادفی و قوی در مرورگر؛ چیزی ذخیره یا فرستاده نمی‌شود. Generate strong random passwords in the browser with crypto.getRandomValues. Nothing is stored or sent.">
+<link rel="canonical" href="https://tools.whosane.dev/pwd-gen/">
+<link rel="alternate" hreflang="fa" href="https://tools.whosane.dev/pwd-gen/?lang=fa">
+<link rel="alternate" hreflang="en" href="https://tools.whosane.dev/pwd-gen/?lang=en">
+<link rel="alternate" hreflang="x-default" href="https://tools.whosane.dev/pwd-gen/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://tools.whosane.dev/pwd-gen/">
+<meta property="og:title" content="ساخت رمز | Password generator">
+<meta property="og:description" content="ساخت رمز تصادفی و قوی در مرورگر؛ چیزی ذخیره یا فرستاده نمی‌شود. Generate strong random passwords in the browser with crypto.getRandomValues. Nothing is stored or sent.">
+<meta property="og:image" content="https://tools.whosane.dev/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f6f5e'/%3E%3Cpath d='M7 9h18M7 16h12M7 23h15' stroke='%23fff' stroke-width='3.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141416" media="(prefers-color-scheme: dark)">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;700&display=swap" rel="stylesheet">
@@ -290,6 +303,7 @@
   const STRINGS = {
     fa: {
       title: 'ساخت رمز',
+      desc: 'ساخت رمز تصادفی و قوی در مرورگر؛ چیزی ذخیره یا فرستاده نمی‌شود.',
       back: 'همه‌ی ابزارها ←',
       lead: 'رمزهای تصادفی و قوی، ساخته‌شده در همین مرورگر.',
       result: 'رمز',
@@ -315,6 +329,7 @@
     },
     en: {
       title: 'Password generator',
+      desc: 'Generate strong random passwords in the browser with crypto.getRandomValues. Nothing is stored or sent.',
       back: '← All tools',
       lead: 'Strong random passwords, made right here in your browser.',
       result: 'Password',
@@ -441,6 +456,10 @@
     root.lang = lang;
     root.dir = lang === 'fa' ? 'rtl' : 'ltr';
     document.title = t('title');
+    document.querySelector('meta[name="description"]').content = t('desc');
+    // Each ?lang= address is its own canonical, or the hreflang pair is ignored (#30).
+    const asked = new URLSearchParams(location.search).has('lang');
+    document.querySelector('link[rel="canonical"]').href = 'https://tools.whosane.dev/pwd-gen/' + (asked ? '?lang=' + lang : '');
     for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
     for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
     const langToggle = $('langToggle');

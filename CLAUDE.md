@@ -80,6 +80,9 @@ Every tool must behave inside a tab:
    (its name, also the tab name) and `<key>-desc` to both languages in the root
    page's `STRINGS`.
 3. Add a row for it to the table in `README.md`, with its live URL.
+4. Give its `<head>` what the other pages have (bilingual title and description, `desc` in
+   `STRINGS`, canonical and hreflang with the slash URL, Open Graph, icon, `theme-color`),
+   and add the URL to `sitemap.xml` and to `PAGES` in the SEO tests (#30).
 
 ## Renamed tools
 

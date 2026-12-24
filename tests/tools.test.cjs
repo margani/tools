@@ -1609,6 +1609,62 @@ async function mockCdn(page) {
     assert(!lines.includes('_headers'), 'Cloudflare needs _headers');
   });
 
+  const SITE = 'https://tools.whosane.dev/';
+  const PAGES = ['', 'reader/', 'pwd-gen/', 'azure-logs/'];
+  const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
+
+  test('every page has a bilingual static head: description, canonical, hreflang, social tags, icons (#30)', async () => {
+    for (const dir of PAGES) {
+      const html = read(dir + 'index.html'), url = SITE + dir, where = dir || 'root';
+      const desc = /<meta name="description" content="([^"]*)"/.exec(html)[1];
+      assert(/[\u0600-\u06ff]/.test(desc) && /[a-z]{4}/i.test(desc), where + ': description is not bilingual');
+      assert(/<title>[^<]*[\u0600-\u06ff][^<]* \| [A-Za-z][^<]*<\/title>/.test(html), where + ': title is not bilingual');
+      for (const tag of [`rel="canonical" href="${url}"`, `hreflang="fa" href="${url}?lang=fa"`,
+        `hreflang="en" href="${url}?lang=en"`, `hreflang="x-default" href="${url}"`, `property="og:url" content="${url}"`,
+        'property="og:title"', 'property="og:description"', `property="og:image" content="${SITE}og.png"`,
+        'name="twitter:card"', 'rel="icon"', 'name="theme-color"']) assert(html.includes(tag), where + ': missing ' + tag);
+    }
+  });
+
+  test('description, title and canonical follow the language (#30)', async () => {
+    for (const dir of PAGES) {
+      for (const lang of ['fa', 'en']) {
+        const page = await open('/' + dir + 'index.html?lang=' + lang);
+        const got = await page.evaluate(() => ({
+          title: document.title,
+          desc: document.querySelector('meta[name="description"]').content,
+          canonical: document.querySelector('link[rel="canonical"]').href,
+          icon: document.querySelector('link[rel="icon"]').href,
+        }));
+        const fa = /[\u0600-\u06ff]/;
+        eq(fa.test(got.desc), lang === 'fa', dir + ' ' + lang + ' description language: ' + got.desc);
+        eq(fa.test(got.title), lang === 'fa', dir + ' ' + lang + ' title language');
+        eq(got.canonical, SITE + dir + '?lang=' + lang, dir + ' canonical');
+        await page.__ctx.close();
+      }
+    }
+  });
+
+  test('sitemap, robots.txt, favicon, social image and 404 page exist and reach both hosts (#30)', async () => {
+    const map = read('sitemap.xml');
+    for (const dir of PAGES) assert(map.includes('<loc>' + SITE + dir + '</loc>'), 'sitemap misses ' + SITE + dir);
+    assert(read('robots.txt').includes('Sitemap: ' + SITE + 'sitemap.xml'), 'robots.txt has no sitemap');
+    for (const f of ['favicon.ico', 'og.png', '404.html']) assert(fs.statSync(path.join(ROOT, f)).size > 100, f);
+    assert(/"not_found_handling":\s*"404-page"/.test(read('wrangler.jsonc')), 'Cloudflare does not serve 404.html');
+    assert(read('Dockerfile').includes('error_page 404 /404.html;'), 'nginx does not serve 404.html');
+  });
+
+  test('the 404 page is in the visitor\'s language and links home from any depth (#30)', async () => {
+    for (const lang of ['fa', 'en']) {
+      const page = await open('/404.html?lang=' + lang);
+      eq(await page.getAttribute('html', 'lang'), lang, 'lang');
+      eq(await page.getAttribute('html', 'dir'), lang === 'fa' ? 'rtl' : 'ltr', 'dir');
+      eq(await page.getAttribute('main a', 'href'), '/', 'home link');
+      eq(/[\u0600-\u06ff]/.test(await page.textContent('main')), lang === 'fa', 'text language');
+      await page.__ctx.close();
+    }
+  });
+
   for (const { name, fn } of tests) {
     try { await fn(); passed++; console.log('ok   ' + name); }
     catch (e) { failed++; console.log('FAIL ' + name + '\n     ' + e.message.split('\n')[0]); }

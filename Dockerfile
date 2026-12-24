@@ -13,4 +13,6 @@ RUN cd /usr/share/nginx/html \
       { print "_headers: cannot translate: " $0 > "/dev/stderr"; bad = 1; exit } \
       END { exit bad || !n }' _headers > /etc/nginx/conf.d/security-headers.conf \
  && rm _headers \
+ && sed -i 's|^\( *\)server_name .*|&\n\1error_page 404 /404.html;|' /etc/nginx/conf.d/default.conf \
+ && grep -q 'error_page 404 /404.html;' /etc/nginx/conf.d/default.conf \
  && nginx -t
