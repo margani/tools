@@ -218,7 +218,7 @@
   .string { color: var(--string); }
   .number { color: var(--number); }
   .literal { color: var(--literal); }
-  .badge { flex: 0 0 auto; margin-left: 8px; padding: 0 8px; border: 1px solid var(--warn); border-radius: 999px; color: var(--warn); font: .8rem/1.5 "Vazirmatn", system-ui, sans-serif; }
+  .badge { flex: 0 0 auto; margin-inline-start: 8px; padding: 0 8px; border: 1px solid var(--warn); border-radius: 999px; color: var(--warn); font: .8rem/1.5 "Vazirmatn", system-ui, sans-serif; }
   .tree mark, .detail mark { background: var(--mark); color: var(--mark-text); border-radius: 2px; }
 
   .detail { margin-top: 12px; }
@@ -656,7 +656,7 @@
       inexact: (n, line) => 'تعداد ' + n + ' عدد در این متن دقیق‌تر از توان بیشتر برنامه‌هاست و معمولاً گرد می‌شود (اولی در خط ' + line + '). این‌جا همان‌طور که نوشته شده می‌ماند.',
       repeated: (n, line) => 'تعداد ' + n + ' کلید در شیء خود تکراری است (اولی در خط ' + line + '). بیشتر برنامه‌ها فقط آخری را نگه می‌دارند؛ این‌جا همه می‌مانند.',
       show: 'نشان دادن',
-      badgeNumber: 'دقیق', badgeKey: 'تکراری',
+      badgeNumber: 'دقت بالا', badgeKey: 'تکراری',
       keys: n => n + ' کلید', items: n => n + ' عضو',
       where: (path, line) => ['مسیر ', path, ' · خط ' + line],
       whereRecord: (path, line, rec) => ['رکورد ' + rec + ' · مسیر ', path, ' · خط ' + line],
@@ -729,7 +729,7 @@
       inexact: (n, line, one) => n + (one ? ' number is' : ' numbers are') + ' more precise than most programs can hold and would usually be rounded (' + (one ? '' : 'first on ') + 'line ' + line + '). Kept here exactly as written.',
       repeated: (n, line, one) => n + (one ? ' key is' : ' keys are') + ' repeated within the same object (' + (one ? '' : 'first on ') + 'line ' + line + '). Most programs keep only the last one; here all are kept.',
       show: 'Show',
-      badgeNumber: 'exact', badgeKey: 'repeated',
+      badgeNumber: 'high precision', badgeKey: 'repeated',
       keys: (n, one) => n + (one ? ' key' : ' keys'), items: (n, one) => n + (one ? ' item' : ' items'),
       where: (path, line) => ['Path ', path, ' · line ' + line],
       whereRecord: (path, line, rec) => ['Record ' + rec + ' · path ', path, ' · line ' + line],

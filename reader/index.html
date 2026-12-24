@@ -571,16 +571,16 @@
     if (next !== 'fa' && next !== 'en') return;
     lang = next;
     if (remember) try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
+    // ?lang= wins over the stored choice, so a stale one would undo this on reload,
+    // also when the change came from another page (#37).
+    const url = new URL(location.href);
+    if (url.searchParams.has('lang')) {
+      url.searchParams.set('lang', lang);
+      try { history.replaceState(history.state, '', url); } catch (e) {} // refused by some browsers on file://
+    }
     applyLang();
   }
-  langToggle.addEventListener('click', () => {
-    setLang(lang === 'fa' ? 'en' : 'fa', true);
-    // ?lang= wins over the stored choice, so a stale one would undo this on reload.
-    const url = new URL(location.href);
-    if (!url.searchParams.has('lang')) return;
-    url.searchParams.set('lang', lang);
-    try { history.replaceState(history.state, '', url); } catch (e) {} // refused by some browsers on file://
-  });
+  langToggle.addEventListener('click', () => setLang(lang === 'fa' ? 'en' : 'fa', true));
   // Another page of the site changed the language (storage), or the tab bar did (message).
   window.addEventListener('storage', e => { if (e.key === LANG_KEY) setLang(e.newValue, false); });
   window.addEventListener('message', e => {
@@ -825,6 +825,9 @@
   // Persian: in, from, to, that, and, with, for, this, is, or, what, did ...
   const FA_SMALL = /^(?:\u062F\u0631|\u0627\u0632|\u0628\u0647|\u0631\u0627|\u06A9\u0647|\u0648|\u0628\u0627|\u0628\u0631\u0627\u06CC|\u0627\u06CC\u0646|\u0622\u0646|\u0627\u0633\u062A|\u0647\u0633\u062A|\u0646\u06CC\u0633\u062A|\u06CC\u0627|\u062A\u0627|\u0647\u0645|\u06CC\u06A9|\u0686\u06CC\u0633\u062A|\u0686\u0631\u0627|\u0686\u0647|\u062F\u0627\u0631\u062F|\u0634\u062F|\u0634\u062F\u0647|\u0634\u062F\u0646|\u06A9\u0631\u062F|\u06A9\u0631\u062F\u0646|\u06A9\u0646\u06CC\u062F|\u06A9\u0646|\u0628\u0648\u062F|\u0645\u06CC)$/;
   const EN_SMALL = /^(?:the|a|an|is|are|was|were|be|means|mean|meaning|of|to|in|on|for|and|or|with|by|from|this|that|it|as|at|say|says|said|word|not|how|what|you|we|they)$/i;
+  // Only for a line whose Latin words are all short words or these: in a longer
+  // one they are as likely part of a name, such as "Type Error".
+  const EN_VERBS = /^(?:i|he|she|my|your|love|click|press|type|tap|write|read|see|use|hello)$/i;
   function directionOf(line) {
     // Inline code holds paths and identifiers, not prose, and would outvote it.
     const words = line.replace(/`[^`]*`/g, ' ').split(/\s+/);
@@ -834,14 +837,17 @@
       else if (LTR_CHAR.test(w)) ltr++;
     }
     if (!rtl && !ltr) return null;
+    const bare = words.map(w => w.replace(EDGES, '')).filter(Boolean);
+    const count = re => bare.filter(w => re.test(w)).length;
+    const fa = count(FA_SMALL), en = count(EN_SMALL);
+    // "Click <Persian word>" is an English line, though the words are even. Every
+    // Latin word must be a small one: "Type Error <Persian>" is Persian (#35).
+    if (rtl === 1 && !fa && en + count(EN_VERBS) === ltr) return 'ltr';
     if (rtl * 3 < ltr) return 'ltr';
     if (rtl >= ltr) return 'rtl';
     // More Latin words than Persian, but not many more: "Azure Reservation ...?"
     // in Persian or "Say ... now" in English (#35). Small words belong to the
     // sentence itself, never to a borrowed term, so they decide.
-    const bare = words.map(w => w.replace(EDGES, '')).filter(Boolean);
-    const count = re => bare.filter(w => re.test(w)).length;
-    const fa = count(FA_SMALL), en = count(EN_SMALL);
     if (fa !== en) return fa > en ? 'rtl' : 'ltr';
     // One Persian word with Latin on both sides is a quoted word.
     const quoted = rtl === 1 && !RTL_CHAR.test(bare[0]) && !RTL_CHAR.test(bare[bare.length - 1]);
@@ -861,7 +867,8 @@
   // literals: the Arabic and Persian letters look identical in an editor.
   // Alef maksura (U+0649) stays: it is a letter of its own in Arabic words (#35).
   // So do addresses, link targets and code, where another letter is another thing.
-  const VERBATIM = /`[^`\n]+`|\]\([^)\s]*\)|(?:[a-z][a-z0-9+.-]*:\/\/|www\.|[\w-]+(?:\.[\w-]+)+\/)[^\s)>\]]*/gi;
+  // The lookbehinds keep it from retrying at every letter of a long word (#46).
+  const VERBATIM = /`[^`\n]+`|\]\([^)\s]*\)|^ {0,3}\[[^\]\n]+\]:[ \t]*\S+|(?:(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/|www\.|(?<![\w.-])[\w-]+(?:\.[\w-]+)+\/)(?:[^\s()>\]]|\([^\s()]*\))*/gim;
   function normalise(text) {
     if (!fixLetters.checked) return text;
     const fix = s => s.replace(/\u064A/g, '\u06CC').replace(/\u0643/g, '\u06A9');
@@ -948,7 +955,7 @@
     /^import\s+[\w.]+(?:\s+as\s+\w+)?(?:\s*,\s*[\w.]+)*;?$/,
     /^from\s+[\w.]+\s+import\b/,
     /^(?:import|export)\b.*\bfrom\s+['"]/,
-    /^(?:export\s+|async\s+|public\s+|private\s+|static\s+)*(?:def|function|class)\s+\w+.*[:{}]$/,
+    /^(?:export\s+|async\s+|public\s+|private\s+|static\s+)*(?:(?:def|function)\s+[\w$]+\s*\(.*[:{}]|class\s+\w+(?:\([^)]*\)|\s+(?:extends|implements)\s+[\w.,\s]+)?\s*[:{}]+)$/,
     /^for\s+\w+(?:\s*,\s*\w+)*\s+in\s+.+:$/,
     /^(?:if|elif|while)\s.*(?:[=!<>]=?\s|\w\(|\w\[|__).*:$/,
     /^with\s+[\w.]+\(.*:$/,
@@ -957,15 +964,17 @@
     /^(?:const|let|var)\s+[\w{[$].*=/,
     /^(?:await|return|raise|throw|yield)\s.*\w\(.*[)\]};]$/,
     /^(?:break|continue|return)\b[^.!?]*;$/,
-    /^[\w$]+(?:\.[\w$]+)*\(.*\)\s*[;:,]?(?:\s*(?:#|\/\/).*)?$/, // a call on its own line
-    /^(?!\$[^\s$](?:[^$]*[^\s$])?\$(?!\w))[\w.$[\]'"]+\s*[-+*\/|:]?=\s*\S/,              // an assignment, not $math$
-    /^["'][\w-]+["']\s*:/,                                        // a JSON key
+    /^(?![A-Z][a-z]+\((?:1[3-9]|20)\d\d\)$)[\w$]+(?:\.[\w$]+)*\(.*\)\s*[;:,]?(?:\s*(?:#|\/\/).*)?$/, // a call on its own line
+    // Not "Name = Ali" or "E = mc2": a capitalised word set to a plain word is prose.
+    /^(?![A-Z][a-z]* = (?!(?:True|False|None|Null)$)[A-Z][a-z]*$)(?![A-Z] = [a-z]+\d$)(?!\$[^\s$](?:[^$]*[^\s$])?\$(?!\w))[\w.$[\]'"]+\s*[-+*\/|:]?=\s*\S/,              // an assignment, not $math$
+    /^["'][\w-]+["']\s*:\s*(?:["'{\[\d-]|true\b|false\b|null\b|$)/,                                        // a JSON key
     /^(?!\$[^\s$](?:[^$]*[^\s$])?\$(?!\w))\$[A-Za-z_][\w.:]*\s*(?:[=|.[]|$)/, // $variable
     /^\$\s[a-z]/,                                                 // a shell prompt
     /\$_\b/,
     /\|\s*(?:grep|awk|sed|head|tail|xargs|sort|[A-Z][a-z]+-Object)\b/,
-    /\S\s&&\s\S/,
-    /[)\]}]\s*;$/,
+    /^(?![A-Z][a-z]* && [A-Z])[^&]*\S\s&&\s\S/,
+    /^(?:\S*[)\]}]|\S*\(.*\))\s*;$/,
+    /[\w$]\(.*\)\s*;$/, // a statement ending in a call; "See (Figure 2);" has a space
     /\{$/,
     /^[}\]]/,
     /^[()]+[;,]?$/,
@@ -978,7 +987,10 @@
     // HTML the page renders is markup; any other tag (XML, a config file) is code.
     const tag = /^<\/?([A-Za-z][\w.-]*)(?=[\s>\/])/.exec(t);
     if (tag) return !MD_TAGS.includes(tag[1].toLowerCase()) && !DROPPED_TAGS.includes(tag[1].toLowerCase());
-    if (CODE_SHAPES.some(re => re.test(t))) return true;
+    // The shapes look at how a line starts and ends; on a huge one some of them
+    // would backtrack for seconds (#46).
+    const ends = t.length > 2000 ? t.slice(0, 1000) + t.slice(-1000) : t;
+    if (CODE_SHAPES.some(re => re.test(ends))) return true;
     // What is left after everything Markdown and prose use such signs for.
     const rest = t.replace(/`[^`]*`/g, '')
       .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
