@@ -903,7 +903,7 @@ async function mockCdn(page) {
     const context = await browser.newContext();
     const page = await context.newPage();
     await page.goto(other + '/index.html');
-    for (const tool of ['pwd-gen', 'azure-logs', 'reader']) {
+    for (const tool of ['pwd-gen', 'azure-logs', 'reader', 'json']) {
       const res = await page.evaluate(async src => {
         const f = document.createElement('iframe');
         f.src = src;
@@ -1315,8 +1315,380 @@ async function mockCdn(page) {
     await page.__ctx.close();
   });
 
+  // ---------- json ----------
+  async function jsonPage(text, opts = {}) {
+    const page = await open('/json/index.html?lang=' + (opts.lang || 'en'), opts);
+    if (text !== undefined) await page.fill('#input', text);
+    return page;
+  }
+  const jsonDrop = (page, files) => page.evaluate(list => {
+    const dt = new DataTransfer();
+    for (const [name, data] of list) dt.items.add(new File([typeof data === 'string' ? data : new Uint8Array(data)], name));
+    window.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+  }, files);
+  const jsonRows = page => page.$$eval('#tree [role=treeitem]', els => els.map(e => e.textContent));
+  const jsonText = async (page, indent) => {
+    await page.check('input[name=view][value=text]');
+    await page.check('input[name=indent][value="' + indent + '"]');
+    return page.textContent('#text');
+  };
+
+  test('json formats like JSON.stringify, with 2 or 4 spaces or minified', async () => {
+    const value = { a: [1, -2.5, { b: null }], empty: {}, list: [], 'quote"d': 'line\nbreak \u0633\u0644\u0627\u0645', t: true, deep: [[[]], [[1]]] };
+    const page = await jsonPage(JSON.stringify(value));
+    for (const n of [2, 4, 0]) eq(await jsonText(page, n), JSON.stringify(value, null, n), 'indent ' + n);
+    eq(await page.evaluate(() => jsonTool.format(jsonTool.parse(' "x" ').doc, 2).text), '"x"', 'a bare value');
+    eq(realErrors(page).length, 0, 'page errors: ' + realErrors(page).join(' | '));
+    await page.__ctx.close();
+  });
+
+  test('json accepts and refuses the same texts as JSON.parse', async () => {
+    const page = await jsonPage();
+    const r = await page.evaluate(() => {
+      const texts = ['0', '-0', '01', '1.', '.5', '+1', '1e5', '1E-2', '1e', '-', 'NaN', 'nul', 'nulll', '""', '"a', '"\\x"', '"\\u12G4"', '"\\u0041"', '"\t"',
+        '[]', '[', ']', '[1', '[1,]', '[,1]', '[1,,2]', '[1 2]', '{}', '{', '}', '{"a"}', '{"a":}', '{"a":1,}', '{,}', '{a:1}', "{'a':1}", '{"a":1 "b":2}', '{"a" 1}', '{1:2}',
+        '[1}', '{"a":[1,{"b":[]}]}', '1 2', '[1]]', '/*x*/1', '[1]//', 'true', ' \r\n\t[ 1 ] ', '\u00a01', '{"__proto__":1}', '"\\', '"\\u', '1true', '-01', '[1.5.2]', '["a""b"]'];
+      const wrong = texts.filter(s => {
+        let ok = true;
+        try { JSON.parse(s); } catch (e) { ok = false; }
+        return ok !== !!jsonTool.parse(s).doc;
+      });
+      return { n: texts.length, wrong };
+    });
+    assert(r.n > 40, 'texts compared');
+    eq(JSON.stringify(r.wrong), '[]', 'judged differently');
+    await page.__ctx.close();
+  });
+
+  test('json names the line, the column and the problem', async () => {
+    const page = await jsonPage();
+    const cases = [
+      ['{\n  "a": 1,\n  "b" 2\n}', /^Line 3, column 7: expected : after the key but found 2/],
+      ['{"a": 1,\n}', /^Line 1, column 8: there must be no , after the last item/],
+      ['[1 2]', /^Line 1, column 4: expected , or \] but found 2/],
+      ['{\n"a": [1', /^Line 2, column 8: the text ends, but the \[ opened on line 2/],
+      ['{"a": None}', /^Line 1, column 7: None is not a JSON value/],
+      ["{'a': 1}", /^Line 1, column 2: strings and keys need "/],
+      ['["\u{1F600}", x]', /^Line 1, column 7: x is not/],
+      ['["abc\n"]', /^Line 1, column 2: the string that starts here/],
+      ['[\u00a01]', /^Line 1, column 2: expected a value but found U\+00A0/],
+      ['{"a":1} {"a":2}', /^Line 1, column 9: the JSON value is complete/],
+      ['{"a":1}\n{"a":2\n{"a":3}\n', /^Line 2, column 7: this line ends before its record/],
+    ];
+    for (const [text, want] of cases) {
+      await page.fill('#input', text);
+      const got = await page.textContent('#errorText');
+      assert(want.test(got), JSON.stringify(text) + ' gives: ' + got);
+      eq(await page.isVisible('#result'), false, 'result shown for invalid input');
+    }
+    await page.fill('#input', cases[0][0]);
+    eq(await page.textContent('#errorCode mark'), '2', 'marked character');
+    await page.click('#goError');
+    eq(await page.evaluate(() => { const i = document.getElementById('input'); return i.value.slice(i.selectionStart, i.selectionEnd) + (document.activeElement === i); }), '2true', 'selection');
+    await page.click('#langToggle');
+    assert(/^\u062e\u0637 \u06f3/.test(await page.textContent('#errorText')), 'Persian error: ' + await page.textContent('#errorText'));
+    await page.fill('#input', '{"a":1}');
+    eq(await page.isVisible('#error'), false, 'error left after a fix');
+    await page.__ctx.close();
+  });
+
+  test('json keeps large numbers and repeated keys, and says so', async () => {
+    const src = '{"id":12345678901234567890,"pi":3.14159265358979323846,"id":1.0,"e":1e400,"x":{"id":1},"\\u0069d":2}';
+    const page = await jsonPage(src);
+    const notes = await page.$$eval('#notes li span', els => els.map(e => e.textContent));
+    eq(notes.length, 2, 'notes');
+    assert(/^3 numbers are/.test(notes[0]) && /^2 keys are repeated/.test(notes[1]), notes.join(' | '));
+    eq(await jsonText(page, 0), src, 'minified text');
+    const out = await jsonText(page, 2);
+    assert(out.includes('12345678901234567890') && out.includes('1.0,') && out.match(/"id"/g).length === 3, out);
+    await page.click('#notes li:nth-child(2) button');
+    eq(await page.getAttribute('#tree [aria-selected=true]', 'aria-posinset'), '3', 'Show goes to the repeated key');
+    const r = await page.evaluate(() => ['9007199254740993', '9007199254740992', '0.1', '1.50000000000000000', '100000000000000000000000', '1e2', '0.30000000000000004', '-0', '5e-400', '0e999'].map(jsonTool.inexact).map(Number).join(''));
+    eq(r, '1000000010', 'inexact');
+    await page.fill('#input', '{"id":1,"x":{"id":2}}');
+    eq(await page.$$eval('#notes li', e => e.length), 0, 'notes on harmless input');
+    await page.__ctx.close();
+  });
+
+  test('json reads JSON Lines and minifies them to one record per line', async () => {
+    const page = await jsonPage('{"a": 1}\r\n\n{"a": [2, 3]}\n"x"\n');
+    assert(/^JSON Lines · 3 records/.test(await page.textContent('#summary')), await page.textContent('#summary'));
+    assert((await jsonRows(page))[0].startsWith('#1'), 'record numbers');
+    eq(await jsonText(page, 0), '{"a":1}\n{"a":[2,3]}\n"x"', 'minified');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#download')]);
+    eq(dl.suggestedFilename(), 'data.min.jsonl', 'file name');
+    eq(fs.readFileSync(await dl.path(), 'utf8'), '{"a":1}\n{"a":[2,3]}\n"x"\n', 'file');
+    await page.__ctx.close();
+  });
+
+  test('json copies and downloads in the chosen format, and reports a refused copy', async () => {
+    const page = await jsonPage('{"a":{"b c":[10,"x\\ny"]}}', { init: () => {
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async s => { if (window.__deny) throw new Error('no'); window.__copied = s; } } });
+    } });
+    const copied = () => page.evaluate(() => window.__copied);
+    await page.check('input[name=indent][value="4"]');
+    await page.click('#copy');
+    eq(await copied(), JSON.stringify({ a: { 'b c': [10, 'x\ny'] } }, null, 4), 'copy');
+    await page.click('#tree [aria-level="4"] >> nth=1');
+    await page.click('#copyPath');
+    eq(await copied(), '$.a["b c"][1]', 'path');
+    await page.click('#copyValue');
+    eq(await copied(), 'x\ny', 'value');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#download')]);
+    eq(dl.suggestedFilename(), 'data.formatted.json', 'file name');
+    await page.evaluate(() => { window.__deny = true; });
+    await page.click('#copy');
+    assert(/did not allow/.test(await page.textContent('#resultStatus')), 'refused copy');
+    await page.__ctx.close();
+  });
+
+  test('json opens and drops files, UTF-16 too, and refuses what is not text', async () => {
+    const page = await jsonPage();
+    await page.setInputFiles('#file', { name: 'a.json', mimeType: 'application/json', buffer: Buffer.from('\ufeff{"a":1}') });
+    await page.waitForSelector('#result:not([hidden])');
+    eq(await page.inputValue('#input'), '{"a":1}', 'opened');
+    await jsonDrop(page, [['b.json', [...Buffer.from('\ufeff{"b":"\u0633"}', 'utf16le')]]]);
+    await page.waitForFunction(() => document.getElementById('input').value.includes('"b"'));
+    eq(await page.inputValue('#input'), '{"b":"\u0633"}', 'UTF-16');
+    await page.click('#undo');
+    eq(await page.inputValue('#input'), '{"a":1}', 'the text before the drop comes back');
+    await jsonDrop(page, [['c.json', [0x7b, 0x22, 0xe9, 0x22]]]);
+    await page.waitForFunction(() => /not UTF-8/.test(document.getElementById('status').textContent));
+    eq(await page.inputValue('#input'), '{"a":1}', 'text kept after a refused file');
+    await page.click('#clear');
+    eq(await page.inputValue('#input'), '', 'cleared');
+    await page.click('#undo');
+    eq(await page.inputValue('#input'), '{"a":1}', 'brought back');
+    await page.__ctx.close();
+  });
+
+  test('json never treats its input as HTML', async () => {
+    const evil = '<img src=x onerror="window.__xss=1"><b>x</b>';
+    const page = await jsonPage(JSON.stringify({ [evil]: evil, n: [evil] }));
+    await page.click('#expand');
+    await page.fill('#search', '<b>');
+    await page.waitForFunction(() => /of 2/.test(document.getElementById('count').textContent));
+    await jsonText(page, 2);
+    await page.fill('#input', '{"a": ' + evil);
+    assert(await page.isVisible('#errorText'), 'error shown');
+    eq(await page.$$eval('main img, main b', e => e.length), 0, 'elements made from the input');
+    eq(await page.evaluate(() => window.__xss || 0), 0, 'script ran');
+    await page.__ctx.close();
+  });
+
+  test('json tree: keyboard, levels, one Tab stop, only existing rows named', async () => {
+    const page = await jsonPage('{"a":{"b":[1,2]},"c":3}', { lang: 'fa' });
+    await page.click('#collapse');
+    eq((await jsonRows(page)).length, 1, 'collapsed');
+    await page.focus('#tree');
+    const active = () => page.evaluate(() => {
+      const el = document.getElementById(document.getElementById('tree').getAttribute('aria-activedescendant'));
+      return [el.querySelector('.k')?.textContent || '$', el.getAttribute('aria-level'), el.getAttribute('aria-expanded'), el.getAttribute('aria-selected')].join(' ');
+    });
+    const steps = [['ArrowRight', '$ 1 true true'], ['ArrowRight', 'a 2 false true'], ['Enter', 'a 2 true true'], ['ArrowDown', 'b 3 false true'], ['ArrowLeft', 'a 2 true true'],
+      ['ArrowLeft', 'a 2 false true'], ['End', 'c 2  true'], ['ArrowDown', 'c 2  true'], ['Home', '$ 1 true true']];
+    for (const [key, want] of steps) { await page.keyboard.press(key); eq(await active(), want, 'after ' + key); }
+    eq(await page.$$eval('#tree [tabindex]', e => e.length), 0, 'Tab stops inside the tree');
+    await page.click('#tree .node >> nth=1');
+    eq(await page.getAttribute('#tree .node >> nth=1', 'aria-expanded'), 'true', 'click opens');
+    await page.__ctx.close();
+  });
+
+  test('json search opens the way to each match and wraps around', async () => {
+    const page = await jsonPage(JSON.stringify({ list: Array.from({ length: 300 }, (_, i) => ({ id: i, msg: i === 250 ? 'The Needle\nhere' : 'hay' })), needleKey: 1 }));
+    await page.fill('#search', 'nEEdle');
+    await page.waitForFunction(() => document.getElementById('count').textContent === '1 of 2');
+    assert(/^Path \$\.list\[250\]\.msg · line 1$/.test(await page.textContent('#where')), await page.textContent('#where'));
+    eq(await page.textContent('#tree [aria-selected=true] mark'), 'Needle', 'highlight');
+    const seen = await page.evaluate(() => {
+      const r = document.querySelector('#tree [aria-selected=true]').getBoundingClientRect(), t = document.getElementById('tree').getBoundingClientRect();
+      return r.top >= t.top - 1 && r.bottom <= t.bottom + 1;
+    });
+    assert(seen, 'match scrolled into view');
+    await page.focus('#search');
+    await page.keyboard.press('Enter');
+    eq(await page.textContent('#count'), '2 of 2', 'Enter goes on');
+    await page.click('#next');
+    eq(await page.textContent('#count'), '1 of 2', 'wraps');
+    await page.click('#prev');
+    eq(await page.textContent('#count'), '2 of 2', 'wraps back');
+    await page.fill('#search', 'zzz');
+    await page.waitForFunction(() => document.getElementById('count').textContent === 'No matches');
+    await page.__ctx.close();
+  });
+
+  test('json lays out Persian lines, keys, paths and search buttons readably', async () => {
+    const page = await jsonPage('{"\u067e\u06cc\u0627\u0645":"' + 'x'.repeat(200) + '","operationName":"' + 'y'.repeat(200) + '"}', { lang: 'fa', width: 390 });
+    // Left edges of the given pieces of an element's text, as drawn.
+    const lefts = (sel, parts) => page.$eval(sel, (el, parts) => parts.map(part => {
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let n; (n = walk.nextNode());) {
+        const at = n.data.indexOf(part);
+        if (at < 0) continue;
+        const r = document.createRange();
+        r.setStart(n, at); r.setEnd(n, at + part.length);
+        return r.getBoundingClientRect().left;
+      }
+      throw new Error('not found: ' + part);
+    }), parts);
+    let [a, b] = await lefts('#summary', ['JSON', '\u06f3']);
+    assert(a > b, 'the count comes after JSON, right to left: ' + a + ', ' + b);
+    await page.focus('#tree');
+    await page.keyboard.press('Home');
+    await page.keyboard.press('ArrowDown');
+    [a, b] = await lefts('#where bdi', ['$', '[']);
+    assert(a < b, 'the path starts with $: ' + a + ', ' + b);
+    const cut = await page.$$eval('#tree .k', els => els.filter(e => e.scrollWidth > e.clientWidth).map(e => e.textContent));
+    eq(cut.join(), '', 'cut keys');
+    await page.fill('#search', 'xx');
+    await page.waitForSelector('#next:not([hidden])');
+    for (const lang of ['fa', 'en']) {
+      if (await page.getAttribute('html', 'lang') !== lang) await page.click('#langToggle');
+      const [prev, next, expand, collapse] = await page.$$eval('#prev, #next, #expand, #collapse', els => els.map(e => e.getBoundingClientRect().top));
+      eq(prev, next, lang + ': Previous and Next on one line');
+      eq(expand, collapse, lang + ': Expand all and Collapse all on one line');
+    }
+    await page.fill('#input', '{"a":1}\n{"a":2}');
+    eq(await page.$eval('#tree .k', e => e.scrollWidth <= e.clientWidth), true, 'record number whole');
+    await page.__ctx.close();
+  });
+
+  test('json shows the start of a pasted text', async () => {
+    const page = await jsonPage('{"a":"' + 'x'.repeat(3000) + '"}');
+    await page.focus('#input');
+    for (const key of ['Control+a', 'Control+x', 'Control+v']) await page.keyboard.press(key);
+    eq(await page.$eval('#input', e => e.value.length), 3008, 'pasted');
+    await page.waitForFunction(() => document.getElementById('input').scrollLeft === 0, null, { timeout: 3000 });
+    await page.__ctx.close();
+  });
+
+  test('json stays usable with a 20 MB file: few rows, last row reachable, search, text cut', async () => {
+    const page = await jsonPage();
+    const n = 200000;
+    await page.evaluate(count => {
+      const lines = Array.from({ length: count }, (_, i) => '{"time":"2026-11-02T09:00:00Z","id":' + i + ',"level":"Information","text":"request ' + i + ' served"}');
+      const dt = new DataTransfer();
+      dt.items.add(new File([lines.join('\n')], 'big.jsonl'));
+      window.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+    }, n);
+    await page.waitForSelector('#result:not([hidden])', { timeout: 20000 });
+    eq(await page.isVisible('#input'), false, 'text box with 20 MB');
+    assert(/^big\.jsonl, 1\d(\.\d)? MB/.test(await page.textContent('#held')), await page.textContent('#held'));
+    await page.click('#expand');
+    await page.focus('#tree');
+    const took = await page.evaluate(async () => {
+      const t = performance.now();
+      document.getElementById('tree').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+      return performance.now() - t;
+    });
+    assert(took < 500, 'End took ' + took + ' ms');
+    assert(/Record 200,000 · path \$\.text · line 200,000/.test(await page.textContent('#where')), await page.textContent('#where'));
+    const r = await page.evaluate(() => {
+      const row = document.querySelector('#tree [aria-selected=true]').getBoundingClientRect(), t = document.getElementById('tree').getBoundingClientRect();
+      return { rows: document.querySelectorAll('.node').length, seen: row.top >= t.top - 1 && row.bottom <= t.bottom + 1 };
+    });
+    assert(r.rows > 5 && r.rows < 100, r.rows + ' rows in the page');
+    assert(r.seen, 'last row not in view');
+    await page.fill('#search', 'request 150000 ');
+    await page.waitForFunction(() => document.getElementById('count').textContent === '1 of 1', null, { timeout: 10000 });
+    assert(/^Record 150,001 /.test(await page.textContent('#where')), await page.textContent('#where'));
+    eq((await jsonText(page, 2)).length, 200000, 'characters shown');
+    assert(/Only the first 200,000/.test(await page.textContent('#textCut')), 'says it is cut');
+    eq(realErrors(page).length, 0, 'page errors: ' + realErrors(page).join(' | '));
+    await page.__ctx.close();
+  });
+
+  test('json survives 100,000 nested arrays', async () => {
+    const page = await jsonPage();
+    await jsonDrop(page, [['deep.json', '['.repeat(100000) + ']'.repeat(100000)]]);
+    await page.waitForSelector('#result:not([hidden])');
+    eq((await jsonText(page, 0)).length, 200000, 'minified');
+    await page.check('input[name=indent][value="2"]');
+    await page.click('#copy');
+    assert(/too large/.test(await page.textContent('#resultStatus')), 'an impossible size is refused');
+    eq(realErrors(page).length, 0, 'page errors: ' + realErrors(page).join(' | '));
+    await page.__ctx.close();
+  });
+
+  test('json tells its tab about unsaved text and the file name, stores only preferences', async () => {
+    const page = await open('/index.html');
+    await page.evaluate(src => {
+      window.__got = [];
+      window.addEventListener('message', e => { if (/^tools:(dirty|title)$/.test(e.data?.type)) window.__got.push(e.data.dirty ?? e.data.title); });
+      const f = document.createElement('iframe');
+      f.src = src;
+      document.body.append(f);
+      return new Promise(r => { f.onload = r; });
+    }, base + '/json/index.html?lang=en');
+    const frame = page.frames().find(f => f.url().includes('/json/'));
+    await frame.evaluate(() => {
+      const i = document.getElementById('input');
+      for (const v of ['{"s":"SECRET', '{"s":"SECRET"}']) { i.value = v; i.dispatchEvent(new Event('input')); }
+      document.querySelector('input[name=indent][value="4"]').click();
+    });
+    await jsonDrop(frame, [['logs.json', '{"s":"SECRET"}']]);
+    await page.waitForFunction(() => window.__got.includes('logs.json'));
+    await frame.evaluate(() => document.getElementById('clear').click());
+    await page.waitForFunction(() => window.__got.includes(false));
+    eq(JSON.stringify(await page.evaluate(() => window.__got)), '[true,"logs.json",false,""]', 'messages');
+    const stored = await frame.evaluate(() => JSON.stringify(localStorage));
+    assert(stored.includes('json:options') && !stored.includes('SECRET'), 'stored: ' + stored);
+    await page.__ctx.close();
+  });
+
+  test('json CSP allows no requests', async () => {
+    const page = await jsonPage('{"a":1}');
+    const csp = await page.getAttribute('meta[http-equiv="Content-Security-Policy"]', 'content');
+    assert(/default-src 'none'/.test(csp) && !/connect-src/.test(csp), csp);
+    eq(await page.evaluate(() => fetch('/index.html').then(() => 'sent', () => 'blocked')), 'blocked', 'fetch');
+    await page.__ctx.close();
+  });
+
+  test('json with content: no horizontal scroll at 390px, 320px and 200% text; 44px targets and 16px fields on touch', async () => {
+    const text = JSON.stringify({ ['x'.repeat(80)]: 'y'.repeat(500), a: { b: { c: { d: { e: { f: '\u0633\u0644\u0627\u0645' } } } } }, n: '12345678901234567890' }).replace(/"(\d{20})"/, '$1');
+    for (const lang of ['fa', 'en']) for (const [width, zoom] of [[390, 100], [320, 100], [390, 200], [1280, 200]]) {
+      const page = await jsonPage(text, { width, lang });
+      await page.addStyleTag({ content: 'html { font-size: ' + zoom + '% }' });
+      await page.click('#expand');
+      const where = lang + ' ' + width + 'px ' + zoom + '%: ';
+      await noHScroll(page).catch(e => { throw new Error(where + e.message); });
+      await jsonText(page, 2);
+      await page.fill('#input', text + 'x');
+      await noHScroll(page).catch(e => { throw new Error(where + 'error: ' + e.message); });
+      await page.__ctx.close();
+    }
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const page = await context.newPage();
+    await context.route(u => !u.href.startsWith(base), r => r.abort());
+    await page.goto(base + '/json/index.html?lang=fa');
+    await page.fill('#input', text);
+    await page.fill('#search', 'a');
+    await page.waitForSelector('#next:not([hidden])');
+    const small = await page.$$eval('button, .seg, .node, .back, #search', els => els.filter(e => e.offsetParent && e.getBoundingClientRect().height < 43.5).map(e => e.id || e.className));
+    eq(small.join(), '', 'targets under 44px');
+    eq(await page.$$eval('textarea, #search', els => els.filter(e => parseFloat(getComputedStyle(e).fontSize) < 16).length), 0, 'fields under 16px');
+    await context.close();
+  });
+
+  test('json colours: text 4.5:1, focus ring and control borders 3:1, in both themes', async () => {
+    for (const scheme of ['light', 'dark']) {
+      const page = await open('/json/index.html?lang=en', { scheme });
+      const c = await page.evaluate(() => {
+        const s = getComputedStyle(document.documentElement);
+        const rgb = n => (/^#[0-9a-f]{6}$/i.exec(s.getPropertyValue('--' + n).trim()) || [''])[0].slice(1).match(/../g)?.map(h => parseInt(h, 16));
+        return Object.fromEntries(['bg', 'surface', 'code-bg', 'text', 'muted', 'accent', 'accent-text', 'error', 'warn', 'key', 'string', 'number', 'literal', 'mark', 'mark-text', 'focus', 'control-border'].map(n => [n, rgb(n)]));
+      });
+      const pairs = [['accent-text', 'accent', 4.5], ['mark-text', 'mark', 4.5], ['surface', 'error', 4.5]];
+      for (const b of ['bg', 'surface', 'code-bg']) for (const f of ['text', 'muted', 'warn', 'key', 'string', 'number', 'literal']) pairs.push([f, b, 4.5]);
+      for (const b of ['bg', 'surface']) pairs.push(['focus', b, 3], ['control-border', b, 3]);
+      const low = pairs.filter(([f, b, min]) => !(contrast(c[f], c[b]) >= min)).map(([f, b]) => scheme + ' ' + f + ' on ' + b + ' ' + contrast(c[f], c[b]).toFixed(2));
+      eq(low.join(), '', 'too low');
+      await page.__ctx.close();
+    }
+  });
+
   // ---------- shared: languages, layout, tabs ----------
-  for (const tool of ['pwd-gen', 'azure-logs', 'reader']) {
+  for (const tool of ['pwd-gen', 'azure-logs', 'reader', 'json']) {
     for (const width of [1280, 390]) {
       for (const l of ['fa', 'en']) {
         test(tool + ' ' + l + ' at ' + width + 'px: direction, strings, no horizontal scroll', async () => {
@@ -1610,7 +1982,7 @@ async function mockCdn(page) {
   });
 
   const SITE = 'https://tools.whosane.dev/';
-  const PAGES = ['', 'reader/', 'pwd-gen/', 'azure-logs/'];
+  const PAGES = ['', 'reader/', 'pwd-gen/', 'azure-logs/', 'json/'];
   const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
   test('every page has a bilingual static head: description, canonical, hreflang, social tags, icons (#30)', async () => {
