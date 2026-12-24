@@ -359,6 +359,13 @@
   // also names the account and, for a container SAS, the container. `error` is a
   // STRINGS key: a URL this page cannot honour must stop here, or its token
   // would go to the public-cloud account of the same name (#34).
+  // Every parameter of account, service and user-delegation SAS tokens, and of
+  // the blob list and get requests. An allow-list, because a label such as
+  // "sasUrl=" or "AccountName=" looks like a parameter and can name another
+  // account or cloud than the one the token would be sent to (#34).
+  const SAS_NAMES = new Set(('sv ss srt sp se st spr sip sig si sr sdd ses srh srq rscc rscd rsce rscl rsct ' +
+    'skoid sktid skt ske sks skv skdutid sduoid saoid suoid scid api-version restype comp include timeout ' +
+    'snapshot versionid prefix delimiter maxresults marker').split(' '));
   function parseSasInput(raw) {
     const out = { sas: '', account: '', container: '', error: '', host: '' };
     // Tokens copied from code or a chat often keep their quotes.
@@ -380,11 +387,13 @@
       if (CONTAINER_RE.test(first)) out.container = first;
       text = u.search;
     }
-    // Anything else around a token (a connection string, a label, a "//host")
-    // names an account or cloud this function did not read, and the token would
-    // go to whatever account is typed (#34). So a token is name=value pairs only.
-    else if (/sig=/i.test(text) && !/^[?&]?[a-z]+=[^&;\s]*(&([a-z]+=[^&;\s]*)?)*$/i.test(text)) out.error = 'errInput';
-    else if (/:\/\/|\.(windows\.net|chinacloudapi\.cn|usgovcloudapi\.net|cloudapi\.de)/i.test(text) && !/^[?&]?s[a-z]+=/i.test(text)) out.error = 'errInput';
+    // Anything but the parameters of a token (a connection string, a label, a
+    // "//host") names an account or cloud this function did not read, and the
+    // token would go to whatever account is typed (#34).
+    else if (/sig=|:\/\/|\.(windows\.net|chinacloudapi\.cn|usgovcloudapi\.net|cloudapi\.de)/i.test(text)) {
+      const known = pair => !pair || (/^[a-z-]+=[^;\s]*$/i.test(pair) && SAS_NAMES.has(pair.slice(0, pair.indexOf('=')).toLowerCase()));
+      if (!text.replace(/^[?&]+/, '').split('&').every(known)) out.error = 'errInput';
+    }
     out.sas = text.replace(/^[?&]+/, '');
     if (/%(?![0-9a-f]{2})/i.test(out.sas)) out.error = 'errEscape';
     return out;

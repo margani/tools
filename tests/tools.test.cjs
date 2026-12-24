@@ -2041,6 +2041,54 @@ async function mockCdn(page) {
     assert(fs.readFileSync(path.join(ROOT, 'persian-reader/index.html'), 'utf8').includes('rel="canonical" href="https://tools.whosane.dev/reader/"'), 'canonical');
   });
 
+  test('azure-logs takes a bare token only when every name in it is a SAS parameter (#34)', async () => {
+    const page = await open('/azure-logs/index.html?lang=en');
+    const q = 'sv=2026-01-01&sp=rl&sig=abc%3D', host = 'acct1.blob.core.chinacloudapi.cn/?';
+    const bad = [...['sasUrl=https://', 'sas=', 'source=https://', 'src=https://', 'storageurl=https://'].map(k => k + host + q),
+      q + '&url=https://' + host, 'AccountName=acct1&' + q, q + '&account=acct1'];
+    const errors = list => page.evaluate(l => l.map(v => window.azureLogs.parseSasInput(v).error), list);
+    eq((await errors(bad)).join(), bad.map(() => 'errInput').join(), 'errors');
+    const good = ['sv=1&ss=b&srt=sco&sp=rl&se=x&st=x&spr=https&sip=1.2.3.4&sig=a',
+      '?sv=1&sr=c&si=p&sdd=1&ses=s&rscc=a&rscd=a&rsce=a&rscl=a&rsct=a&sig=a',
+      'sv=1&skoid=a&sktid=a&skt=a&ske=a&sks=b&skv=1&saoid=a&suoid=a&scid=a&sr=c&sig=a&restype=container&comp=list'];
+    eq((await errors(good)).join(''), '', 'real tokens');
+  });
+
+  test('reader still sees statements as code, and keeps Persian lines that open with English RTL (#35)', async () => {
+    const page = await open('/reader/index.html?lang=en', { before: mockCdn });
+    await page.waitForFunction(() => window.marked && window.DOMPurify);
+    for (const text of ['Like \u0628\u0632\u0646\u06CC\u062F', 'Type Error \u062E\u0637\u0627', 'Use Case \u0646\u0645\u0648\u0646\u0647',
+      'My Account \u06A9\u062C\u0627\u0633\u062A\u061F', 'Hello World \u0628\u0631\u0646\u0627\u0645\u0647']) {
+      await page.fill('#input', text);
+      eq(await page.getAttribute('#out > *', 'dir'), 'rtl', text);
+    }
+    await page.check('#markdown');
+    const wrong = [];
+    for (const text of ['int x = foo();', 'Foo f = new Foo();', 'new Foo();', 'void f(int a);', 'char *s = strdup("a b");',
+      'echo $(date);', 'Host = localhost', 'Debug = True', 'Sleep(1000)']) {
+      await page.fill('#input', text);
+      if (!await page.$('#out pre')) wrong.push(text);
+    }
+    eq(wrong.join(' | '), '', 'not shown as code');
+  });
+
+  test('reader renders long unbroken input quickly (#46)', async () => {
+    const page = await open('/reader/index.html?lang=en', { before: mockCdn });
+    await page.waitForFunction(() => window.marked && window.DOMPurify);
+    for (const markdown of [false, true]) {
+      await page.setChecked('#markdown', markdown);
+      for (const ch of ['a', '(', 'a.']) {
+        const ms = await page.evaluate(text => {
+          const box = document.querySelector('#input'), from = performance.now();
+          box.value = text;
+          box.dispatchEvent(new Event('input', { bubbles: true }));
+          return document.querySelector('#out').textContent.length ? performance.now() - from : -1;
+        }, ch.repeat(50000 / ch.length));
+        assert(ms >= 0 && ms < 1500, `50,000 characters of "${ch}" (markdown ${markdown}) took ${Math.round(ms)} ms`);
+      }
+    }
+  });
+
   for (const { name, fn } of tests) {
     try { await fn(); passed++; console.log('ok   ' + name); }
     catch (e) { failed++; console.log('FAIL ' + name + '\n     ' + e.message.split('\n')[0]); }
