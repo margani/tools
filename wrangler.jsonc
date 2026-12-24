@@ -6,7 +6,9 @@
 	"compatibility_date": "2026-10-05",
 	"assets": {
 		// The repo root is the site; .assetsignore keeps docs and config out of it.
-		"directory": "."
+		"directory": ".",
+		// Unknown addresses get 404.html instead of an empty body (#30).
+		"not_found_handling": "404-page"
 	},
 	"workers_dev": false,
 	"preview_urls": false,

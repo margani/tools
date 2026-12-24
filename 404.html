@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>صفحه پیدا نشد | Page not found</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f6f5e'/%3E%3Cpath d='M7 9h18M7 16h12M7 23h15' stroke='%23fff' stroke-width='3.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  :root { color-scheme: light dark; --bg: #f6f5f1; --text: #1d1d1f; --accent: #2f6f5e; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #141416; --text: #ececee; --accent: #6cc4a8; } }
+  body { margin: 0; padding: 48px 16px; background: var(--bg); color: var(--text); font-family: Vazirmatn, system-ui, sans-serif; line-height: 1.8; text-align: center; }
+  a { color: var(--accent); display: inline-block; padding: 10px; }
+  a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>صفحه پیدا نشد</h1>
+  <p>چنین نشانی‌ای در این سایت نیست.</p>
+  <a href="/">رفتن به همهٔ ابزارها</a>
+</main>
+<script>
+  // Same language rule as every page: ?lang=, then the stored choice, then the browser.
+  let lang = new URLSearchParams(location.search).get('lang');
+  if (lang !== 'fa' && lang !== 'en') {
+    try { lang = localStorage.getItem('tools:lang'); } catch (e) { lang = null; }
+  }
+  if (lang !== 'fa' && lang !== 'en') {
+    lang = (navigator.languages || [navigator.language]).some(l => /^fa/i.test(l)) ? 'fa' : 'en';
+  }
+  if (lang === 'en') {
+    document.documentElement.lang = 'en';
+    document.documentElement.dir = 'ltr';
+    document.title = 'Page not found';
+    document.querySelector('h1').textContent = 'Page not found';
+    document.querySelector('p').textContent = 'There is nothing at this address.';
+    document.querySelector('a').textContent = 'Go to all tools';
+  }
+</script>
+</body>
+</html>

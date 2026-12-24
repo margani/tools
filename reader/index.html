@@ -7,8 +7,21 @@
      forms, no network requests of the page's own (#24). img-src allows https for the
      "Load images" button only; until it is pressed the script keeps them out (#36). -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net/npm/marked@18.4.4/ https://cdn.jsdelivr.net/npm/dompurify@3.5.2/; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src https: data:; base-uri 'none'; form-action 'none'">
-<title>خواننده</title>
-<meta name="description" content="Paste Persian or English text and read it with the right direction in a clear font, plain or Markdown.">
+<title>خواننده | Reader</title>
+<meta name="description" content="متن فارسی یا انگلیسی را بچسبانید و با جهت درست و فونت خوانا بخوانید، ساده یا مارک‌داون. Paste Persian or English text and read it with the right direction in a clear font, plain or Markdown.">
+<link rel="canonical" href="https://tools.whosane.dev/reader/">
+<link rel="alternate" hreflang="fa" href="https://tools.whosane.dev/reader/?lang=fa">
+<link rel="alternate" hreflang="en" href="https://tools.whosane.dev/reader/?lang=en">
+<link rel="alternate" hreflang="x-default" href="https://tools.whosane.dev/reader/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://tools.whosane.dev/reader/">
+<meta property="og:title" content="خواننده | Reader">
+<meta property="og:description" content="متن فارسی یا انگلیسی را بچسبانید و با جهت درست و فونت خوانا بخوانید، ساده یا مارک‌داون. Paste Persian or English text and read it with the right direction in a clear font, plain or Markdown.">
+<meta property="og:image" content="https://tools.whosane.dev/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f6f5e'/%3E%3Cpath d='M7 9h18M7 16h12M7 23h15' stroke='%23fff' stroke-width='3.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141416" media="(prefers-color-scheme: dark)">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;700&display=swap" rel="stylesheet">
@@ -415,6 +428,7 @@
   const STRINGS = {
     fa: {
       title: 'خواننده',
+      desc: 'متن فارسی یا انگلیسی را بچسبانید و با جهت درست و فونت خوانا بخوانید، ساده یا مارک‌داون.',
       back: 'همه‌ی ابزارها ←',
       lead: 'متن را از هر جایی بچسبانید تا با جهت درست و فونت خوانا نمایش داده شود؛ فارسی، انگلیسی یا هر دو، ساده یا مارک‌داون.',
       input: 'متن ورودی',
@@ -468,6 +482,7 @@
     },
     en: {
       title: 'Reader',
+      desc: 'Paste Persian or English text and read it with the right direction in a clear font, plain or Markdown.',
       back: '← All tools',
       lead: 'Paste text from anywhere and read it in the right direction and a clear font: Persian, English or both, plain or Markdown.',
       input: 'Input text',
@@ -540,6 +555,10 @@
     root.lang = lang;
     root.dir = uiDir();
     document.title = t('title');
+    document.querySelector('meta[name="description"]').content = t('desc');
+    // Each ?lang= address is its own canonical, or the hreflang pair is ignored (#30).
+    const asked = new URLSearchParams(location.search).has('lang');
+    document.querySelector('link[rel="canonical"]').href = 'https://tools.whosane.dev/reader/' + (asked ? '?lang=' + lang : '');
     for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
     for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
     for (const el of document.querySelectorAll('[data-i18n-placeholder]')) el.placeholder = t(el.dataset.i18nPlaceholder);
