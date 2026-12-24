@@ -49,7 +49,8 @@ Binding promises for every tool (confirmed by the owner, 2026-11-02):
   no onboarding.
 
 Current tools: Reader (`reader/`), Password generator (`pwd-gen/`), Azure logs
-(`azure-logs/`), Time converter (`time/`). Engineering rules live in `CLAUDE.md`.
+(`azure-logs/`), Time converter (`time/`), JSON viewer (`json/`). Engineering rules live in
+`CLAUDE.md`.
 
 ## Brand Commitments
 

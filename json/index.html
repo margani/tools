@@ -1,0 +1,1414 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<!-- The page makes no requests of its own; the CSP keeps it that way (no
+     connect-src), so pasted text and opened files have nowhere to go. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data:; base-uri 'none'; form-action 'none'">
+<title>نمایشگر JSON | JSON viewer</title>
+<meta name="description" content="نمایش، قالب‌بندی و جستجوی JSON و JSON Lines در مرورگر؛ عددهای بزرگ و کلیدهای تکراری دست نمی‌خورند و چیزی فرستاده نمی‌شود. View, format and search JSON and JSON Lines in the browser. Large numbers and repeated keys are left as they are, and nothing is sent.">
+<link rel="canonical" href="https://tools.whosane.dev/json/">
+<link rel="alternate" hreflang="fa" href="https://tools.whosane.dev/json/?lang=fa">
+<link rel="alternate" hreflang="en" href="https://tools.whosane.dev/json/?lang=en">
+<link rel="alternate" hreflang="x-default" href="https://tools.whosane.dev/json/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://tools.whosane.dev/json/">
+<meta property="og:title" content="نمایشگر JSON | JSON viewer">
+<meta property="og:description" content="نمایش، قالب‌بندی و جستجوی JSON و JSON Lines در مرورگر؛ عددهای بزرگ و کلیدهای تکراری دست نمی‌خورند و چیزی فرستاده نمی‌شود. View, format and search JSON and JSON Lines in the browser. Large numbers and repeated keys are left as they are, and nothing is sent.">
+<meta property="og:image" content="https://tools.whosane.dev/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f6f5e'/%3E%3Cpath d='M7 9h18M7 16h12M7 23h15' stroke='%23fff' stroke-width='3.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141416" media="(prefers-color-scheme: dark)">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f5f1;
+    --surface: #ffffff;
+    --text: #1d1d1f;
+    --muted: #6b6b70;
+    --border: #e2e0da;
+    --accent: #2f6f5e;
+    --accent-text: #ffffff;
+    --focus: #2f6f5e;
+    --control-border: #85857f;
+    --code-bg: #f1efe9;
+    --radius: 14px;
+    --error: #b4232a;
+    --warn: #8a5600;
+    --key: #1f5fa8;
+    --string: #2f6f5e;
+    --number: #9a4a00;
+    --literal: #7a3fa0;
+    --mark: #ffe08a;
+    --mark-text: #1d1d1f;
+    --row: 1.75rem;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141416;
+      --surface: #1e1e21;
+      --text: #ececee;
+      --muted: #9a9aa2;
+      --border: #333338;
+      --accent: #6cc4a8;
+      --accent-text: #0f1f1a;
+      --focus: #6cc4a8;
+      --control-border: #71717a;
+      --code-bg: #26262a;
+      --error: #f08080;
+      --warn: #e0b050;
+      --key: #7ab8e8;
+      --string: #6cc4a8;
+      --number: #e0a870;
+      --literal: #c9a0e8;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Vazirmatn", system-ui, sans-serif;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 20px 16px 48px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap-reverse; }
+  h1 { font-size: 1.5rem; margin: 0; }
+  .back { color: var(--muted); text-decoration: none; font-size: .95rem; }
+  .back:hover { color: var(--accent); }
+  .header-end { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 12px; }
+  button {
+    font: inherit;
+    font-size: .95rem;
+    padding: 8px 14px;
+    min-height: 40px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  .lang-toggle { min-height: 32px; padding: 2px 12px; font-size: .85rem; color: var(--muted); }
+  .embedded .back, .embedded .lang-toggle { display: none; }
+  .lead { color: var(--muted); margin: 4px 0 16px; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible, a:focus-visible, .code:focus-visible, .tree:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    margin: 0 0 16px;
+  }
+  .row-label { display: block; color: var(--muted); font-size: .95rem; margin-bottom: 6px; }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+  .status { color: var(--muted); font-size: .9rem; margin: 8px 0 0; }
+  .status:empty { display: none; }
+
+  /* JSON reads left to right in any UI language. */
+  textarea, .code, .tree { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Vazirmatn", monospace; direction: ltr; text-align: left; }
+  textarea {
+    display: block;
+    width: 100%;
+    min-height: 9rem;
+    padding: 10px 12px;
+    font-size: 1rem;
+    line-height: 1.5;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--control-border);
+    border-radius: 10px;
+    resize: vertical;
+  }
+  textarea::placeholder { color: var(--muted); opacity: 1; }
+  .held { margin: 0; padding: 14px; background: var(--code-bg); border-radius: 10px; }
+  .dragging .input-card { border-color: var(--accent); outline: 2px dashed var(--accent); outline-offset: 2px; }
+
+  .error-card { border-color: var(--error); }
+  .error-card p { margin: 0; color: var(--error); font-weight: 600; }
+  .code {
+    margin: 0;
+    padding: 10px 12px;
+    font-size: .9rem;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--code-bg);
+    border-radius: 10px;
+    tab-size: 2;
+  }
+  .error-card .code { margin-top: 10px; }
+  .error-card mark { background: var(--error); color: var(--surface); border-radius: 3px; padding: 0 2px; }
+  .notes { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+  .notes:empty { display: none; }
+  .notes li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 12px; border: 1px solid var(--warn); border-radius: 10px; font-size: .95rem; }
+  .notes span { flex: 1 1 16rem; }
+  .notes button { min-height: 32px; padding: 2px 12px; font-size: .9rem; }
+
+  .summary { margin: 0 0 12px; color: var(--muted); font-size: .95rem; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-bottom: 12px; }
+  .bar .actions { margin-top: 0; }
+  fieldset { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--control-border); border-radius: 20px; margin: 0; padding: 2px; min-width: 0; }
+  .seg { position: relative; display: inline-flex; align-items: center; min-height: 34px; padding: 2px 14px; border-radius: 999px; font-size: .95rem; cursor: pointer; }
+  .seg input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .seg:has(:checked) { background: var(--accent); color: var(--accent-text); }
+  .seg:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .hidden-label { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  .find { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .find input {
+    flex: 1 1 12rem;
+    min-width: 0;
+    min-height: 40px;
+    padding: 4px 14px;
+    font: inherit;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--control-border);
+    border-radius: 999px;
+  }
+  .find input::placeholder { color: var(--muted); opacity: 1; }
+  .group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .group:has(.count:empty) { display: none; }
+  .find .count { color: var(--muted); font-size: .9rem; padding-inline-start: 4px; }
+  .find .count:empty { display: none; }
+
+  /* Only the rows on screen exist, all of one height, so a file with a million
+     values scrolls like a small one. */
+  .tree { position: relative; max-height: 60vh; min-height: calc(var(--row) * 3); overflow: hidden auto; border: 1px solid var(--border); border-radius: 10px; font-size: .9rem; }
+  .probe { position: absolute; width: 0; height: var(--row); visibility: hidden; }
+  .spacer { position: relative; overflow: hidden; }
+  .layer { position: absolute; inset: 0 0 auto; }
+  .node {
+    display: flex;
+    align-items: center;
+    height: var(--row);
+    line-height: var(--row);
+    padding-right: 8px;
+    white-space: nowrap;
+    overflow: hidden;
+    cursor: default;
+  }
+  .node[aria-expanded] { cursor: pointer; }
+  .node:hover { background: var(--bg); }
+  .node[aria-selected="true"] { background: var(--code-bg); box-shadow: inset 3px 0 var(--accent); }
+  .twist { flex: 0 0 1.3rem; text-align: center; color: var(--muted); }
+  .twist::before { display: inline-block; }
+  [aria-expanded] > .twist::before { content: "\25B8"; }
+  [aria-expanded="true"] > .twist::before { transform: rotate(90deg); }
+  /* The value gives way first: a cut key says less than a cut value. */
+  .k { flex: 0 0 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; color: var(--key); }
+  .k.index { color: var(--muted); }
+  .colon { flex: 0 0 auto; white-space: pre; color: var(--muted); }
+  .v { flex: 0 1 auto; min-width: 2rem; overflow: hidden; text-overflow: ellipsis; }
+  .v.size { flex: 0 0 auto; color: var(--muted); }
+  .preview { flex: 0 1 auto; min-width: 0; margin-left: 12px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+  .string { color: var(--string); }
+  .number { color: var(--number); }
+  .literal { color: var(--literal); }
+  .badge { flex: 0 0 auto; margin-inline-start: 8px; padding: 0 8px; border: 1px solid var(--warn); border-radius: 999px; color: var(--warn); font: .8rem/1.5 "Vazirmatn", system-ui, sans-serif; }
+  .tree mark, .detail mark { background: var(--mark); color: var(--mark-text); border-radius: 2px; }
+
+  .detail { margin-top: 12px; }
+  .detail .where { margin: 0 0 6px; font-size: .9rem; color: var(--muted); }
+  .detail .where bdi { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text); }
+  .detail .code { max-height: 40vh; overflow: auto; }
+  .detail .where { max-height: 6rem; overflow: auto; }
+  #text { max-height: 70vh; overflow: auto; }
+
+  @media (max-width: 30em) {
+    h1 { font-size: 1.25rem; }
+    .card { padding: 14px 12px; }
+  }
+  @media (pointer: coarse) {
+    :root { --row: 2.75rem; }
+    button, .lang-toggle, .notes button, .seg, .find input { min-height: 44px; }
+    fieldset { border-radius: 25px; }
+    .back { display: inline-flex; align-items: center; min-height: 44px; }
+  }
+  @media (forced-colors: active) {
+    .seg:has(:checked), .node[aria-selected="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+    .node[aria-selected="true"] * { color: inherit; }
+  }
+  footer { margin-top: 28px; color: var(--muted); font-size: .85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 data-i18n="title">نمایشگر JSON</h1>
+    <span class="header-end">
+      <button type="button" class="lang-toggle" id="langToggle"></button>
+      <a class="back" href="../index.html" data-i18n="back">همه‌ی ابزارها ←</a>
+    </span>
+  </header>
+
+  <main>
+  <p class="lead" data-i18n="lead">متن JSON یا JSON Lines را بخوانید، مرتب کنید و در آن بگردید؛ همه در همین مرورگر.</p>
+
+  <section class="card input-card" data-i18n-aria="inputSection" aria-label="ورودی">
+    <label class="row-label" for="input" id="inputLabel" data-i18n="input">متن JSON را بچسبانید، یا فایلی را باز کنید یا روی صفحه بیندازید</label>
+    <textarea id="input" rows="8" wrap="off" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="errorText" placeholder='{ "a": 1 }'></textarea>
+    <p class="held" id="held" tabindex="-1" hidden></p>
+    <div class="actions">
+      <button type="button" id="open" data-i18n="open">باز کردن فایل</button>
+      <button type="button" id="clear" data-i18n="clear" hidden>پاک کردن</button>
+      <button type="button" id="undo" data-i18n="undo" hidden>برگرداندن متن قبلی</button>
+      <input type="file" id="file" hidden>
+    </div>
+    <p class="status" id="status" role="status"></p>
+  </section>
+
+  <section class="card error-card" id="error" data-i18n-aria="errorSection" aria-label="خطا" hidden>
+    <p id="errorText" role="status"></p>
+    <pre class="code" id="errorCode" dir="ltr"></pre>
+    <div class="actions" id="errorActions"><button type="button" id="goError" data-i18n="goError">رفتن به محل خطا</button></div>
+  </section>
+
+  <section class="card" id="result" data-i18n-aria="result" aria-label="نتیجه" hidden>
+    <p class="summary" id="summary" role="status"></p>
+    <ul class="notes" id="notes"></ul>
+    <div class="bar">
+      <fieldset>
+        <legend class="hidden-label" data-i18n="view">نما</legend>
+        <label class="seg"><input type="radio" name="view" value="tree" checked><span data-i18n="tree">درخت</span></label>
+        <label class="seg"><input type="radio" name="view" value="text"><span data-i18n="text">متن</span></label>
+      </fieldset>
+      <fieldset>
+        <legend class="hidden-label" data-i18n="format">قالب متن، کپی و دانلود</legend>
+        <label class="seg"><input type="radio" name="indent" value="2" checked><span data-i18n="two">دو فاصله</span></label>
+        <label class="seg"><input type="radio" name="indent" value="4"><span data-i18n="four">چهار فاصله</span></label>
+        <label class="seg"><input type="radio" name="indent" value="0"><span data-i18n="min">فشرده</span></label>
+      </fieldset>
+      <div class="actions">
+        <button type="button" class="primary" id="copy" data-i18n="copy">کپی</button>
+        <button type="button" id="download" data-i18n="download">دانلود</button>
+      </div>
+    </div>
+    <p class="status" id="resultStatus" role="status"></p>
+
+    <div id="treeView">
+      <div class="find" role="search">
+        <input type="search" id="search" autocomplete="off" autocapitalize="off" spellcheck="false" dir="auto" data-i18n-aria="search" data-i18n-placeholder="search" aria-label="جستجو در کلیدها و مقدارها" placeholder="جستجو در کلیدها و مقدارها">
+        <span class="group">
+          <span class="count" id="count" role="status"></span>
+          <button type="button" id="prev" data-i18n="prev" hidden>قبلی</button>
+          <button type="button" id="next" data-i18n="next" hidden>بعدی</button>
+        </span>
+        <span class="group">
+          <button type="button" id="expand" data-i18n="expand">باز کردن همه</button>
+          <button type="button" id="collapse" data-i18n="collapse">بستن همه</button>
+        </span>
+      </div>
+      <div class="tree" id="tree" role="tree" tabindex="0" dir="ltr" data-i18n-aria="treeLabel" aria-label="درخت JSON">
+        <div class="probe" id="probe" role="presentation"></div>
+        <div class="spacer" id="spacer" role="presentation"><div class="layer" id="layer" role="presentation"></div></div>
+      </div>
+      <div class="detail" id="detail" role="group" data-i18n-aria="detail" aria-label="مورد انتخاب‌شده">
+        <p class="where" id="where"></p>
+        <pre class="code" id="value" tabindex="0" role="region" data-i18n-aria="value" aria-label="مقدار"></pre>
+        <p class="status" id="valueCut"></p>
+        <div class="actions">
+          <button type="button" id="copyValue" data-i18n="copyValue">کپی مقدار</button>
+          <button type="button" id="copyPath" data-i18n="copyPath">کپی مسیر</button>
+        </div>
+      </div>
+    </div>
+    <div id="textView" hidden>
+      <pre class="code" id="text" dir="ltr" tabindex="0" role="region" data-i18n-aria="textLabel" aria-label="متن قالب‌بندی‌شده"></pre>
+      <p class="status" id="textCut"></p>
+    </div>
+  </section>
+  </main>
+
+  <footer data-i18n="footer">متن و فایل شما در همین مرورگر می‌ماند؛ نه ذخیره می‌شود و نه به جایی فرستاده می‌شود.</footer>
+</div>
+
+<script>
+  'use strict';
+  // ---------- parsing ----------
+  // Not JSON.parse: it rounds large numbers and drops repeated keys without a
+  // word. This parser only records where each value sits in the source, and
+  // every output is cut from the source, so nothing can change on the way.
+  // Typed arrays, one slot per value in document order, keep a million values
+  // affordable; there is no recursion, so deep nesting cannot overflow.
+  const OBJ = 1, ARR = 2, STR = 3, NUM = 4, LIT = 5;
+  const NUMBER = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+  const WORD = /[\p{L}\p{N}_$.+-]+/uy;
+  const FIELDS = ['start', 'stop', 'key', 'keyStop', 'end', 'parent', 'count', 'idx', 'depth'];
+
+  class JsonError extends Error {
+    constructor(code, pos, extra) { super(code); Object.assign(this, { code, pos, extra }); }
+  }
+
+  function scan(src) {
+    const n = src.length;
+    let cap = Math.max(64, n >> 4);
+    // start/stop: the value in the source. key/keyStop: its quoted key, or -1.
+    // end: the first slot after the value's subtree. idx: place in its parent.
+    const doc = { src, len: 0, roots: 0, type: new Uint8Array(cap) };
+    for (const f of FIELDS) doc[f] = new Int32Array(cap);
+    const grow = () => {
+      cap *= 2;
+      for (const f of ['type', ...FIELDS]) {
+        const bigger = new doc[f].constructor(cap);
+        bigger.set(doc[f]);
+        doc[f] = bigger;
+      }
+    };
+    let i = src.charCodeAt(0) === 0xFEFF ? 1 : 0; // a byte order mark
+    let cur = -1, commaAt = -1, lastRoot = -1, lastStop = 0;
+    const fail = (code, pos, extra) => { throw Object.assign(new JsonError(code, pos, extra), { lastRoot, doc }); };
+    const space = () => {
+      for (;; i++) {
+        const c = src.charCodeAt(i);
+        if (c !== 32 && c !== 10 && c !== 13 && c !== 9) return;
+      }
+    };
+    const ended = () => {
+      let at = n;
+      while (at > 0 && /\s/.test(src[at - 1])) at--;
+      fail('end', at, doc.start[cur]);
+    };
+    const string = () => {
+      const from = i++;
+      for (;; i++) {
+        const c = src.charCodeAt(i);
+        if (c === 34) { i++; return; }
+        if (c === 92) {
+          const e = src[++i];
+          if (e === 'u') {
+            if (!/^[0-9a-fA-F]{4}$/.test(src.slice(i + 1, i + 5))) fail('escape', i - 1, src.slice(i - 1, i + 5));
+            i += 4;
+          } else if (!e || !'"\\/bfnrt'.includes(e)) {
+            if (!e || e === '\n' || e === '\r') fail('unclosed', from);
+            fail('escape', i - 1, src.slice(i - 1, i + 1));
+          }
+        } else if (!(c >= 32)) { // also NaN, the end of the text
+          if (i >= n || c === 10 || c === 13) fail('unclosed', from);
+          fail('control', i);
+        }
+      }
+    };
+    const unexpected = code => {
+      const c = src[i];
+      if (c === "'") fail('quotes', i);
+      if (c === '/' && (src[i + 1] === '/' || src[i + 1] === '*')) fail('comment', i);
+      fail(code, i);
+    };
+
+    for (;;) {
+      space();
+      let key = -1, keyStop = -1;
+      if (cur >= 0) {
+        if (i >= n) ended();
+        const obj = doc.type[cur] === OBJ;
+        const c = src.charCodeAt(i);
+        if (c === (obj ? 125 : 93)) {
+          if (commaAt >= 0) fail('trailing', commaAt);
+          doc.stop[cur] = ++i;
+          doc.end[cur] = doc.len;
+          cur = doc.parent[cur];
+          if (cur < 0) lastStop = i;
+          continue;
+        }
+        if (doc.count[cur] > 0 && commaAt < 0) {
+          if (c !== 44) unexpected(obj ? 'commaObj' : 'commaArr');
+          commaAt = i++;
+          continue;
+        }
+        if (obj) {
+          if (c !== 34) unexpected('key');
+          key = i;
+          string();
+          keyStop = i;
+          space();
+          if (i >= n) ended();
+          if (src.charCodeAt(i) !== 58) fail('colon', i);
+          i++;
+          space();
+          if (i >= n) ended();
+        }
+      } else {
+        if (i >= n) break;
+        // Several values are JSON Lines, but only on lines of their own.
+        if (doc.roots && !/[\n\r]/.test(src.slice(lastStop, i))) fail('extra', i);
+      }
+      commaAt = -1;
+
+      if (doc.len === cap) grow();
+      const id = doc.len;
+      const c = src.charCodeAt(i), from = i;
+      let type;
+      if (c === 123) { type = OBJ; i++; }
+      else if (c === 91) { type = ARR; i++; }
+      else if (c === 34) { type = STR; string(); }
+      else if (c === 45 || (c >= 48 && c <= 57)) {
+        type = NUM;
+        NUMBER.lastIndex = WORD.lastIndex = i;
+        const word = WORD.exec(src)[0];
+        if (NUMBER.exec(src)?.[0] !== word) fail('number', i, word);
+        i += word.length;
+      } else {
+        WORD.lastIndex = i;
+        const word = WORD.exec(src)?.[0];
+        if (!word) unexpected('value');
+        if (word !== 'true' && word !== 'false' && word !== 'null') fail('word', i, word);
+        type = LIT;
+        i += word.length;
+      }
+      doc.len++;
+      doc.type[id] = type;
+      doc.start[id] = from;
+      doc.stop[id] = i;
+      doc.key[id] = key;
+      doc.keyStop[id] = keyStop;
+      doc.end[id] = id + 1;
+      doc.parent[id] = cur;
+      doc.idx[id] = cur < 0 ? doc.roots : doc.count[cur];
+      doc.depth[id] = cur < 0 ? 0 : doc.depth[cur] + 1;
+      if (cur < 0) { doc.roots++; lastRoot = id; lastStop = i; } else doc.count[cur]++;
+      if (type === OBJ || type === ARR) cur = id;
+    }
+    return doc;
+  }
+
+  // A log line cut short swallows the lines after it, and the parser stumbles
+  // only there. When the line before was a whole record and the next line is
+  // one too, the cut line is the one to name.
+  function cutLine(src, e) {
+    const at = e.lastRoot;
+    if (at < 1) return null;
+    const { doc } = e, before = doc.start[at];
+    const prevStop = src.lastIndexOf('\n', before);
+    const prevStart = src.lastIndexOf('\n', prevStop - 1) + 1;
+    const eol = src.indexOf('\n', before);
+    if (eol < 0 || e.pos <= eol) return null;
+    const nextEol = src.indexOf('\n', eol + 1);
+    const whole = line => { try { const d = scan(line); return d.roots === 1 && d.type[0] <= ARR; } catch (x) { return false; } };
+    if (!whole(src.slice(prevStart, prevStop)) || !whole(src.slice(eol + 1, nextEol < 0 ? src.length : nextEol))) return null;
+    let pos = eol;
+    while (/\s/.test(src[pos - 1])) pos--;
+    return new JsonError('cut', pos);
+  }
+
+  function parse(src) {
+    let doc;
+    try { doc = scan(src); } catch (e) {
+      if (!(e instanceof JsonError)) throw e;
+      const { code, pos, extra } = cutLine(src, e) || e;
+      return { error: { code, pos, extra, ...lineCol(src, pos), openLine: code === 'end' ? lineCol(src, extra).line : 0 } };
+    }
+    // What other programs would change: numbers a double cannot hold as
+    // written, and all but one of a repeated key.
+    doc.flag = new Uint8Array(doc.len);
+    doc.inexact = []; doc.repeated = [];
+    const seen = new Set();
+    for (let id = 0; id < doc.len; id++) {
+      if (doc.type[id] === NUM) {
+        if (inexact(src.slice(doc.start[id], doc.stop[id]))) { doc.flag[id] |= 1; doc.inexact.push(id); }
+      } else if (doc.type[id] === OBJ && doc.count[id] > 1) {
+        seen.clear();
+        for (let c = id + 1; c < doc.end[id]; c = doc.end[c]) {
+          const k = keyText(doc, c);
+          if (seen.has(k)) { doc.flag[c] |= 2; doc.repeated.push(c); }
+          seen.add(k);
+        }
+      }
+    }
+    return { doc };
+  }
+
+  // Digits and exponent of a decimal, so 1.50 and 15e-1 compare equal.
+  function decimal(s) {
+    const [, int, frac = '', exp = '0'] = /^-?(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(s);
+    const digits = (int + frac).replace(/^0+/, '');
+    const bare = digits.replace(/0+$/, '');
+    return bare ? bare + 'e' + (Number(exp) - frac.length + digits.length - bare.length) : '0';
+  }
+  function inexact(raw) {
+    if (raw.length <= 15 && !/e/i.test(raw)) return false;
+    const n = Number(raw);
+    return !Number.isFinite(n) || decimal(raw) !== decimal(String(n));
+  }
+
+  // Columns count characters, as editors do, so an emoji is one.
+  function lineCol(src, pos) {
+    let line = 1, from = 0;
+    for (let at; (at = src.indexOf('\n', from)) >= 0 && at < pos; from = at + 1) line++;
+    let col = 1;
+    for (let i = from; i < pos; i++) if ((src.charCodeAt(i) & 0xFC00) !== 0xDC00) col++;
+    if (from === 0 && src.charCodeAt(0) === 0xFEFF) col--;
+    return { line, col };
+  }
+
+  const unquote = raw => raw.includes('\\') ? JSON.parse(raw) : raw.slice(1, -1);
+  const keyText = (doc, id) => doc.key[id] < 0 ? '' : unquote(doc.src.slice(doc.key[id], doc.keyStop[id]));
+  const rawText = (doc, id) => doc.src.slice(doc.start[id], doc.stop[id]);
+  const valueText = (doc, id) => doc.type[id] === STR ? unquote(rawText(doc, id)) : rawText(doc, id);
+
+  // The longest string worth building; past it the browser itself gives up.
+  const MAX_OUTPUT = 2 ** 28;
+  // Formats the values from slot `from` up to `to`. Stops soon after `limit`
+  // characters, then `cut` is true.
+  function format(doc, indent, from = 0, to = doc.len, limit = MAX_OUTPUT) {
+    const { src, type, start, stop, key, keyStop, end, parent, count, idx, depth } = doc;
+    const out = [], base = depth[from] || 0;
+    const nl = d => indent ? '\n' + ' '.repeat(indent * (d - base)) : '';
+    let size = 0, cur = -1;
+    const put = s => { out.push(s); size += s.length; };
+    const close = () => {
+      put(nl(depth[cur]) + (type[cur] === OBJ ? '}' : ']'));
+      cur = cur === from ? -1 : parent[cur];
+    };
+    let id = from;
+    for (; id < to && size <= limit; id++) {
+      while (cur >= 0 && id >= end[cur]) close();
+      let s = '';
+      if (cur >= 0) {
+        s = (idx[id] ? ',' : '') + nl(depth[id]);
+        if (key[id] >= 0) s += src.slice(key[id], keyStop[id]) + (indent ? ': ' : ':');
+      } else if (id > from) s = '\n'; // JSON Lines: one value after another
+      if (type[id] > ARR) s += src.slice(start[id], stop[id]);
+      else if (!count[id]) s += type[id] === OBJ ? '{}' : '[]';
+      else { s += type[id] === OBJ ? '{' : '['; cur = id; }
+      put(s);
+    }
+    while (cur >= 0 && size <= limit) close();
+    const cut = size > limit;
+    const text = out.join('');
+    return { text: cut ? text.slice(0, limit) : text, cut };
+  }
+
+  // JSONPath, as most tools write it.
+  function pathOf(doc, id) {
+    const parts = [];
+    for (; doc.parent[id] >= 0; id = doc.parent[id]) {
+      if (doc.key[id] < 0) parts.push('[' + doc.idx[id] + ']');
+      else {
+        const k = keyText(doc, id);
+        parts.push(/^[A-Za-z_]\w*$/.test(k) ? '.' + k : '[' + JSON.stringify(k) + ']');
+      }
+    }
+    return '$' + parts.reverse().join('');
+  }
+
+  // ---------- language ----------
+  // A symbol or Latin word inside a Persian sentence, as a left-to-right island:
+  // on its own a } there is mirrored into a {, and a number after JSON joins it.
+  const LRI = '\u2066', PDI = '\u2069';
+  const isolate = s => lang === 'fa' ? LRI + s + PDI : s;
+  // UI language (#14), shared by every tool through tools:lang.
+  const STRINGS = {
+    fa: {
+      title: 'نمایشگر JSON',
+      desc: 'نمایش، قالب‌بندی و جستجوی JSON و JSON Lines در مرورگر؛ عددهای بزرگ و کلیدهای تکراری دست نمی‌خورند و چیزی فرستاده نمی‌شود.',
+      back: 'همه‌ی ابزارها ←',
+      lead: 'متن JSON یا JSON Lines را بخوانید، مرتب کنید و در آن بگردید؛ همه در همین مرورگر.',
+      inputSection: 'ورودی',
+      input: 'متن JSON را بچسبانید، یا فایلی را باز کنید یا روی صفحه بیندازید',
+      open: 'باز کردن فایل',
+      clear: 'پاک کردن',
+      undo: 'برگرداندن متن قبلی',
+      errorSection: 'خطا',
+      goError: 'رفتن به محل خطا',
+      result: 'نتیجه',
+      view: 'نما', tree: 'درخت', text: 'متن',
+      format: 'قالب متن، کپی و دانلود',
+      two: 'دو فاصله', four: 'چهار فاصله', min: 'فشرده',
+      copy: 'کپی', download: 'دانلود',
+      search: 'جستجو در کلیدها و مقدارها',
+      prev: 'قبلی', next: 'بعدی',
+      expand: 'باز کردن همه', collapse: 'بستن همه',
+      treeLabel: 'درخت JSON',
+      detail: 'مورد انتخاب‌شده',
+      value: 'مقدار',
+      copyValue: 'کپی مقدار', copyPath: 'کپی مسیر',
+      textLabel: 'متن قالب‌بندی‌شده',
+      footer: 'متن و فایل شما در همین مرورگر می‌ماند؛ نه ذخیره می‌شود و نه به جایی فرستاده می‌شود.',
+      units: ['بایت', 'کیلوبایت', 'مگابایت'],
+      pasted: 'متن چسبانده‌شده',
+      held: (name, size) => 'ورودی: ' + name + '، ' + size + '. برای ویرایش در این صفحه بزرگ است؛ نتیجه‌ی کامل در پایین آمده.',
+      reading: 'در حال خواندن…',
+      copied: 'کپی شد ✓',
+      copyFailed: 'مرورگر اجازه‌ی کپی نداد؛ متن را انتخاب و کپی کنید، یا دانلود را بزنید.',
+      downloaded: 'فایل برای دانلود آماده شد ✓',
+      tooBigOut: 'نتیجه با این قالب برای مرورگر بیش از حد بزرگ است؛ «فشرده» را امتحان کنید.',
+      tooBig: max => 'فایل بزرگ‌تر از ' + max + ' است و باز نشد.',
+      notText: 'فایل متن UTF-8 یا UTF-16 نیست و باز نشد.',
+      readFailed: 'مرورگر نتوانست فایل را بخواند.',
+      firstOnly: 'چند فایل انداختید؛ فقط اولی باز شد.',
+      cleared: 'متن پاک شد.',
+      json: (values, size) => 'قالب ' + isolate('JSON') + ' · ' + values + ' مقدار · ' + size,
+      lines: (records, values, size) => 'قالب ' + isolate('JSON Lines') + ' · ' + records + ' رکورد · ' + values + ' مقدار · ' + size + '. حالت «فشرده» هر رکورد را در یک خط نگه می‌دارد.',
+      inexact: (n, line) => 'تعداد ' + n + ' عدد در این متن دقیق‌تر از توان بیشتر برنامه‌هاست و معمولاً گرد می‌شود (اولی در خط ' + line + '). این‌جا همان‌طور که نوشته شده می‌ماند.',
+      repeated: (n, line) => 'تعداد ' + n + ' کلید در شیء خود تکراری است (اولی در خط ' + line + '). بیشتر برنامه‌ها فقط آخری را نگه می‌دارند؛ این‌جا همه می‌مانند.',
+      show: 'نشان دادن',
+      badgeNumber: 'دقت بالا', badgeKey: 'تکراری',
+      keys: n => n + ' کلید', items: n => n + ' عضو',
+      where: (path, line) => ['مسیر ', path, ' · خط ' + line],
+      whereRecord: (path, line, rec) => ['رکورد ' + rec + ' · مسیر ', path, ' · خط ' + line],
+      cutAt: n => 'فقط ' + n + ' نویسه‌ی اول نشان داده شده؛ کپی و دانلود همه‌ی متن را می‌دهند.',
+      valueCutAt: n => 'فقط ' + n + ' نویسه‌ی اول نشان داده شده؛ «کپی مقدار» همه را می‌دهد.',
+      searching: 'در حال جستجو…',
+      none: 'موردی پیدا نشد',
+      found: (at, n) => 'مورد ' + at + ' از ' + n,
+      at: (line, col, msg) => 'خط ' + line + '، ستون ' + col + ': ' + msg,
+      errors: {
+        end: (f, x, line) => 'متن تمام شد ولی ' + x + ' که در خط ' + line + ' باز شده بسته نشده است.',
+        cut: () => 'این خط پیش از کامل شدن رکوردش تمام شده است.',
+        unclosed: () => 'رشته‌ای که این‌جا شروع می‌شود با " بسته نشده است.',
+        escape: (f, x) => 'نویسه‌ی گریز ' + x + ' در JSON معتبر نیست.',
+        control: f => 'نویسه‌ی کنترلی ' + f + ' باید درون رشته به‌شکل گریز نوشته شود.',
+        quotes: () => 'رشته‌ها و کلیدها در JSON باید داخل " باشند، نه داخل \'.',
+        comment: () => 'توضیح (comment) در JSON مجاز نیست.',
+        commaObj: f => 'این‌جا باید , یا ' + isolate('}') + ' می‌آمد، ولی ' + f + ' آمده است.',
+        commaArr: f => 'این‌جا باید , یا ' + isolate(']') + ' می‌آمد، ولی ' + f + ' آمده است.',
+        key: f => 'این‌جا باید کلیدی داخل " می‌آمد، ولی ' + f + ' آمده است.',
+        colon: f => 'پس از کلید باید : می‌آمد، ولی ' + f + ' آمده است.',
+        trailing: () => 'بعد از آخرین مورد نباید , بیاید.',
+        extra: f => 'مقدار JSON تمام شده، ولی پس از آن ' + f + ' آمده است.',
+        number: (f, x) => 'عدد ' + x + ' در JSON معتبر نیست.',
+        word: (f, x) => 'مقدار ' + x + ' در JSON معتبر نیست؛ متن باید داخل " باشد.',
+        value: f => 'این‌جا باید یک مقدار می‌آمد، ولی ' + f + ' آمده است.',
+      },
+    },
+    en: {
+      title: 'JSON viewer',
+      desc: 'View, format and search JSON and JSON Lines in the browser. Large numbers and repeated keys are left as they are, and nothing is sent.',
+      back: '← All tools',
+      lead: 'Read, tidy and search JSON or JSON Lines, right here in your browser.',
+      inputSection: 'Input',
+      input: 'Paste JSON, open a file, or drop one on the page',
+      open: 'Open file',
+      clear: 'Clear',
+      undo: 'Bring back the previous text',
+      errorSection: 'Error',
+      goError: 'Go to the error',
+      result: 'Result',
+      view: 'View', tree: 'Tree', text: 'Text',
+      format: 'Format of the text, copy and download',
+      two: '2 spaces', four: '4 spaces', min: 'Minified',
+      copy: 'Copy', download: 'Download',
+      search: 'Search keys and values',
+      prev: 'Previous', next: 'Next',
+      expand: 'Expand all', collapse: 'Collapse all',
+      treeLabel: 'JSON tree',
+      detail: 'Selected item',
+      value: 'Value',
+      copyValue: 'Copy value', copyPath: 'Copy path',
+      textLabel: 'Formatted text',
+      footer: 'Your text and files stay in this browser; they are never stored or sent anywhere.',
+      units: ['bytes', 'KB', 'MB'],
+      pasted: 'Pasted text',
+      held: (name, size) => name + ', ' + size + '. Too large to edit here; the full result is below.',
+      reading: 'Reading…',
+      copied: 'Copied ✓',
+      copyFailed: 'The browser did not allow copying; select the text and copy it, or use Download.',
+      downloaded: 'Download ready ✓',
+      tooBigOut: 'The result is too large for the browser in this format; try Minified.',
+      tooBig: max => 'The file is larger than ' + max + ' and was not opened.',
+      notText: 'The file is not UTF-8 or UTF-16 text and was not opened.',
+      readFailed: 'The browser could not read the file.',
+      firstOnly: 'You dropped several files; only the first was opened.',
+      cleared: 'Text cleared.',
+      json: (values, size, n) => 'JSON · ' + values + (n === 1 ? ' value · ' : ' values · ') + size,
+      lines: (records, values, size) => 'JSON Lines · ' + records + ' records · ' + values + ' values · ' + size + '. Minified keeps one record per line.',
+      inexact: (n, line, one) => n + (one ? ' number is' : ' numbers are') + ' more precise than most programs can hold and would usually be rounded (' + (one ? '' : 'first on ') + 'line ' + line + '). Kept here exactly as written.',
+      repeated: (n, line, one) => n + (one ? ' key is' : ' keys are') + ' repeated within the same object (' + (one ? '' : 'first on ') + 'line ' + line + '). Most programs keep only the last one; here all are kept.',
+      show: 'Show',
+      badgeNumber: 'high precision', badgeKey: 'repeated',
+      keys: (n, one) => n + (one ? ' key' : ' keys'), items: (n, one) => n + (one ? ' item' : ' items'),
+      where: (path, line) => ['Path ', path, ' · line ' + line],
+      whereRecord: (path, line, rec) => ['Record ' + rec + ' · path ', path, ' · line ' + line],
+      cutAt: n => 'Only the first ' + n + ' characters are shown; Copy and Download give all of it.',
+      valueCutAt: n => 'Only the first ' + n + ' characters are shown; Copy value gives all of it.',
+      searching: 'Searching…',
+      none: 'No matches',
+      found: (at, n) => at + ' of ' + n,
+      at: (line, col, msg) => 'Line ' + line + ', column ' + col + ': ' + msg,
+      errors: {
+        end: (f, x, line) => 'the text ends, but the ' + x + ' opened on line ' + line + ' is never closed.',
+        cut: () => 'this line ends before its record is complete.',
+        unclosed: () => 'the string that starts here is not closed with ".',
+        escape: (f, x) => x + ' is not a valid escape in JSON.',
+        control: f => 'the control character ' + f + ' must be escaped inside a string.',
+        quotes: () => 'strings and keys need " in JSON, not \'.',
+        comment: () => 'comments are not allowed in JSON.',
+        commaObj: f => 'expected , or } but found ' + f + '.',
+        commaArr: f => 'expected , or ] but found ' + f + '.',
+        key: f => 'expected a key in " but found ' + f + '.',
+        colon: f => 'expected : after the key but found ' + f + '.',
+        trailing: () => 'there must be no , after the last item.',
+        extra: f => 'the JSON value is complete, but ' + f + ' follows it.',
+        number: (f, x) => x + ' is not a valid number in JSON.',
+        word: (f, x) => x + ' is not a JSON value; text needs " around it.',
+        value: f => 'expected a value but found ' + f + '.',
+      },
+    },
+  };
+  const LANG_KEY = 'tools:lang';
+  function initialLang() {
+    const asked = new URLSearchParams(location.search).get('lang');
+    if (asked === 'fa' || asked === 'en') return asked;
+    try {
+      const saved = localStorage.getItem(LANG_KEY);
+      if (saved === 'fa' || saved === 'en') return saved;
+    } catch (e) {}
+    return (navigator.languages || [navigator.language]).some(l => /^fa(-|$)/i.test(l)) ? 'fa' : 'en';
+  }
+  let lang = initialLang();
+  const t = key => STRINGS[lang][key];
+  const num = (n, digits = 0) => n.toLocaleString(lang === 'fa' ? 'fa-IR' : 'en-US', { maximumFractionDigits: digits });
+  function sizeText(bytes) {
+    const [b, kb, mb] = t('units');
+    if (bytes < 1024) return num(bytes) + ' ' + b;
+    return bytes < 1024 * 1024 ? num(bytes / 1024, 1) + ' ' + kb : num(bytes / 1024 / 1024, 1) + ' ' + mb;
+  }
+
+  // ---------- state ----------
+  const $ = id => document.getElementById(id);
+  const input = $('input'), tree = $('tree'), layer = $('layer'), spacer = $('spacer'), search = $('search');
+  const MAX_FILE = 50 * 1024 * 1024;
+  const EDIT_LIMIT = 1000000; // characters; a longer text makes the box itself crawl
+  const TEXT_LIMIT = 200000, VALUE_LIMIT = 20000;
+
+  let held = null;       // the text, when it is too long for the box
+  let fileName = '';
+  let previous = null;   // { text, name } to bring back after Clear or a new file
+  let doc = null, error = null, bytes = 0;
+  let open = null;       // per slot: 1 when expanded
+  let rows = new Int32Array(0); // the slots on show, in order
+  let selected = 0;
+  let matches = [], matchAt = -1, query = '', searchState = '';
+  const currentText = () => held === null ? input.value : held;
+
+  const PREFS = 'json:options';
+  const pick = name => document.querySelector('input[name="' + name + '"]:checked').value;
+  function loadPrefs() {
+    let saved = null;
+    try { saved = JSON.parse(localStorage.getItem(PREFS) || 'null'); } catch (e) {}
+    for (const name of ['view', 'indent']) {
+      const box = [...document.getElementsByName(name)].find(b => b.value === saved?.[name]);
+      if (box) box.checked = true;
+    }
+  }
+  function savePrefs() {
+    try { localStorage.setItem(PREFS, JSON.stringify({ view: pick('view'), indent: pick('indent') })); } catch (e) {}
+  }
+
+  // Each takes a function, so the message can follow a language switch. A
+  // failure stays until the next action; a success goes away.
+  const messages = {};
+  function say(id, make, keep) {
+    clearTimeout(messages[id]?.timer);
+    messages[id] = { make, timer: make && !keep ? setTimeout(() => say(id, null), 2500) : 0 };
+    $(id).textContent = make ? make() : '';
+  }
+
+  const embedded = window.parent !== window;
+  if (embedded) document.documentElement.classList.add('embedded');
+  function postParent(message) {
+    if (embedded) window.parent.postMessage(message, location.protocol === 'file:' ? '*' : location.origin);
+  }
+  let lastDirty = false, lastTitle = '';
+  function tellParent() {
+    const dirty = currentText() !== '';
+    if (dirty !== lastDirty) postParent({ type: 'tools:dirty', dirty });
+    if (fileName !== lastTitle) postParent({ type: 'tools:title', title: fileName });
+    lastDirty = dirty;
+    lastTitle = fileName;
+  }
+
+  // ---------- input ----------
+  let pending = 0;
+  function analyse() {
+    clearTimeout(pending);
+    pending = 0;
+    const text = currentText();
+    doc = error = null;
+    if (text.trim() && text !== '\uFEFF') {
+      ({ doc = null, error = null } = parse(text));
+      bytes = new Blob([text]).size;
+    }
+    if (doc) {
+      openFirstLevels();
+      selected = 0;
+      tree.scrollTop = 0;
+    }
+    render();
+    startSearch(false);
+    tellParent();
+  }
+  // Nothing may act on the result of an older text.
+  function settle() { if (pending) analyse(); }
+
+  function setText(text, name) {
+    if (currentText()) previous = { text: currentText(), name: fileName };
+    held = text.length > EDIT_LIMIT ? text : null;
+    input.value = held === null ? text : '';
+    fileName = text ? name : '';
+    say('resultStatus', null);
+    analyse();
+  }
+
+  let pastedAll = false;
+  input.addEventListener('input', () => {
+    previous = null;
+    // A paste leaves the box at its end, which for one long line shows only its tail.
+    // The browser scrolls there after this event, hence the next frame.
+    if (pastedAll) requestAnimationFrame(() => { input.scrollTop = input.scrollLeft = 0; });
+    pastedAll = false;
+    if (!input.value) fileName = '';
+    say('status', null);
+    clearTimeout(pending);
+    if (input.value.length < 50000) return analyse();
+    pending = setTimeout(analyse, 250);
+    tellParent();
+  });
+  input.addEventListener('paste', e => {
+    const text = e.clipboardData?.getData('text/plain') || '';
+    const all = input.selectionStart === 0 && input.selectionEnd === input.value.length;
+    pastedAll = all && text !== '';
+    if (text.length <= EDIT_LIMIT || !all) return;
+    pastedAll = false;
+    e.preventDefault();
+    setText(text, '');
+    $('held').focus();
+  });
+
+  // Strict decoding: file.text() would swap every bad byte for a U+FFFD unseen.
+  function decode(buffer) {
+    const [a, b] = new Uint8Array(buffer, 0, Math.min(2, buffer.byteLength));
+    const enc = a === 0xFF && b === 0xFE ? 'utf-16le' : a === 0xFE && b === 0xFF ? 'utf-16be' : 'utf-8';
+    return new TextDecoder(enc, { fatal: true }).decode(buffer);
+  }
+  let reading = 0;
+  async function openFile(file, several) {
+    const mine = ++reading;
+    if (file.size > MAX_FILE) return say('status', () => t('tooBig')(sizeText(MAX_FILE)), true);
+    say('status', () => t('reading'), true);
+    let buffer, text;
+    try { buffer = await file.arrayBuffer(); } catch (e) {
+      if (mine === reading) say('status', () => t('readFailed'), true);
+      return;
+    }
+    // A frame for the message to appear; parsing a large file holds the page.
+    await new Promise(r => setTimeout(r, 30));
+    if (mine !== reading) return;
+    try { text = decode(buffer); } catch (e) { return say('status', () => t('notText'), true); }
+    setText(text, file.name);
+    say('status', several ? () => t('firstOnly') : null, true);
+  }
+  $('open').addEventListener('click', () => $('file').click());
+  $('file').addEventListener('change', e => {
+    if (e.target.files[0]) openFile(e.target.files[0]);
+    e.target.value = ''; // so the same file can be opened again
+  });
+  // The whole page takes a file: a miss would make the browser leave the page
+  // for the file, and the text with it.
+  const hasFiles = e => [...(e.dataTransfer?.types || [])].includes('Files');
+  const dragging = on => document.documentElement.classList.toggle('dragging', on);
+  window.addEventListener('dragover', e => { if (hasFiles(e)) { e.preventDefault(); dragging(true); } });
+  window.addEventListener('dragleave', e => { if (!e.relatedTarget) dragging(false); });
+  window.addEventListener('drop', e => {
+    dragging(false);
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    const { files } = e.dataTransfer;
+    if (files[0]) openFile(files[0], files.length > 1);
+  });
+  $('clear').addEventListener('click', () => {
+    reading++;
+    setText('', '');
+    say('status', () => t('cleared'));
+    input.focus();
+  });
+  $('undo').addEventListener('click', () => {
+    const { text, name } = previous;
+    reading++;
+    setText(text, name);
+    previous = null;
+    $('undo').hidden = true;
+    say('status', null);
+    (held === null ? input : $('held')).focus();
+  });
+
+  // ---------- output ----------
+  const indentNow = () => Number(pick('indent'));
+  async function copyText(make) {
+    settle();
+    if (!doc) return;
+    const { text, cut } = make();
+    if (cut) return say('resultStatus', () => t('tooBigOut'), true);
+    try {
+      await navigator.clipboard.writeText(text);
+      say('resultStatus', () => t('copied'));
+    } catch (e) { say('resultStatus', () => t('copyFailed'), true); }
+  }
+  $('copy').addEventListener('click', () => copyText(() => format(doc, indentNow())));
+  $('copyPath').addEventListener('click', () => copyText(() => ({ text: pathOf(doc, selected) })));
+  $('copyValue').addEventListener('click', () => copyText(() => doc.type[selected] > ARR ? { text: valueText(doc, selected) }
+    : format(doc, indentNow(), selected, doc.end[selected])));
+
+  function downloadName() {
+    const base = fileName.replace(/\.(json|jsonl|ndjson|txt|log)$/i, '') || 'data';
+    const min = indentNow() === 0;
+    return base + (min ? '.min' : '.formatted') + (min && doc.roots > 1 ? '.jsonl' : '.json');
+  }
+  $('download').addEventListener('click', () => {
+    settle();
+    if (!doc) return;
+    const { text, cut } = format(doc, indentNow());
+    if (cut) return say('resultStatus', () => t('tooBigOut'), true);
+    const url = URL.createObjectURL(new Blob([text, '\n'], { type: 'application/json' }));
+    Object.assign(document.createElement('a'), { href: url, download: downloadName() }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    say('resultStatus', () => t('downloaded'));
+  });
+
+  for (const box of document.querySelectorAll('input[name="view"], input[name="indent"]')) {
+    box.addEventListener('change', () => { savePrefs(); settle(); render(); });
+  }
+
+  // Strings with Persian or Arabic letters are isolated: in one left-to-right
+  // line a Persian key and value would otherwise swap places.
+  const RTL = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
+  function fillCode(el, text) {
+    const parts = [];
+    let from = 0;
+    if (RTL.test(text)) {
+      for (const m of text.matchAll(/"(?:[^"\\]|\\.)*"/g)) {
+        if (!RTL.test(m[0])) continue;
+        const b = document.createElement('bdi');
+        b.textContent = m[0];
+        parts.push(text.slice(from, m.index), b);
+        from = m.index + m[0].length;
+      }
+    }
+    el.replaceChildren(...parts, text.slice(from));
+  }
+
+  // ---------- tree ----------
+  const isBranch = id => doc.type[id] <= ARR && doc.count[id] > 0;
+
+  // Opens whole levels while the tree stays short enough to take in.
+  function openFirstLevels() {
+    open = new Uint8Array(doc.len);
+    const level = [];
+    for (let id = 0; id < doc.len; id++) if (doc.type[id] <= ARR) level[doc.depth[id]] = (level[doc.depth[id]] || 0) + doc.count[id];
+    let depth = 0;
+    for (let total = doc.roots; depth < level.length; depth++) {
+      total += level[depth];
+      if (total > 100 && !(depth === 0 && doc.roots === 1)) break;
+    }
+    for (let id = 0; id < doc.len; id++) if (doc.depth[id] < depth) open[id] = 1;
+    listRows();
+  }
+  function listRows() {
+    const all = new Int32Array(doc.len);
+    let n = 0;
+    for (let id = 0; id < doc.len; id = open[id] ? id + 1 : doc.end[id]) all[n++] = id;
+    rows = all.slice(0, n);
+  }
+  function rowOf(id) {
+    let lo = 0, hi = rows.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (rows[mid] <= id) lo = mid; else hi = mid - 1;
+    }
+    return lo;
+  }
+
+  // Browsers cap an element's height (about 17 million px in Firefox), so past
+  // MAX_HEIGHT the scrollbar covers the rows at a scale.
+  const MAX_HEIGHT = 8000000;
+  let rowHeight = 28;
+  const scale = () => {
+    const total = rows.length * rowHeight, view = tree.clientHeight;
+    return total > MAX_HEIGHT ? (total - view) / (MAX_HEIGHT - view) : 1;
+  };
+
+  function span(cls, text, tag = 'span') {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text) el.append(text);
+    return el;
+  }
+  // Marks what the search found; text nodes only, never markup.
+  function marked(el, text) {
+    if (query) {
+      const low = text.toLowerCase();
+      let from = 0;
+      if (low.length === text.length) {
+        for (let at, n = 0; n < 200 && (at = low.indexOf(query, from)) >= 0; n++) {
+          el.append(text.slice(from, at), span('', text.slice(at, at + query.length), 'mark'));
+          from = at + query.length;
+        }
+      }
+      text = text.slice(from);
+    }
+    el.append(text);
+    return el;
+  }
+  const ROW_TEXT = 400; // characters; the row cuts it off much earlier
+  const sizeOf = id => t(doc.type[id] === OBJ ? 'keys' : 'items')(num(doc.count[id]), doc.count[id] === 1);
+
+  function buildRow(id) {
+    const row = document.createElement('div');
+    const type = doc.type[id], parent = doc.parent[id];
+    row.className = 'node';
+    row.id = 'n' + id;
+    row.dataset.id = id;
+    row.setAttribute('role', 'treeitem');
+    row.setAttribute('aria-level', doc.depth[id] + 1);
+    row.setAttribute('aria-setsize', parent < 0 ? doc.roots : doc.count[parent]);
+    row.setAttribute('aria-posinset', doc.idx[id] + 1);
+    row.setAttribute('aria-selected', id === selected);
+    if (isBranch(id)) row.setAttribute('aria-expanded', !!open[id]);
+    // Capped, so deep values keep room for themselves on a phone.
+    row.style.paddingLeft = 'calc(4px + min(' + doc.depth[id] * 1.1 + 'rem, 35%))';
+    const twist = span('twist');
+    twist.setAttribute('aria-hidden', 'true');
+    row.append(twist);
+    if (doc.key[id] >= 0) {
+      row.append(marked(span('k', '', 'bdi'), keyText(doc, id).slice(0, ROW_TEXT) || '""'), span('colon', ': '));
+    } else if (parent >= 0 || doc.roots > 1) {
+      row.append(span('k index', parent < 0 ? '#' + (doc.idx[id] + 1) : String(doc.idx[id])), span('colon', ': '));
+    }
+    if (type <= ARR) {
+      const size = span('v size', type === OBJ ? '{ } ' : '[ ] ');
+      if (doc.count[id]) size.append(span('', sizeOf(id), 'bdi'));
+      row.append(size);
+      if (isBranch(id) && !open[id]) {
+        const text = doc.src.slice(doc.start[id], Math.min(doc.stop[id], doc.start[id] + ROW_TEXT));
+        row.append(span('preview', text.replace(/\s+/g, ' ')));
+      }
+    } else {
+      // Line breaks and the like as escapes, everything else readable.
+      const text = type === STR ? JSON.stringify(valueText(doc, id).slice(0, ROW_TEXT)) : rawText(doc, id);
+      row.append(marked(span('v ' + (type === STR ? 'string' : type === NUM ? 'number' : 'literal'), '', 'bdi'), text.slice(0, ROW_TEXT)));
+    }
+    if (doc.flag[id] & 1) row.append(span('badge', t('badgeNumber')));
+    if (doc.flag[id] & 2) row.append(span('badge', t('badgeKey')));
+    return row;
+  }
+
+  function drawTree() {
+    if (!doc || $('treeView').hidden) return;
+    spacer.style.height = Math.min(MAX_HEIGHT, rows.length * rowHeight) + 'px';
+    const top = tree.scrollTop * scale();
+    const first = Math.max(0, Math.floor(top / rowHeight) - 5);
+    const last = Math.min(rows.length, Math.ceil((top + tree.clientHeight) / rowHeight) + 5);
+    layer.style.transform = 'translateY(' + (tree.scrollTop + first * rowHeight - top) + 'px)';
+    layer.replaceChildren(...Array.from(rows.subarray(first, last), buildRow));
+    // It may only name a row that exists.
+    if ($('n' + selected)) tree.setAttribute('aria-activedescendant', 'n' + selected);
+    else tree.removeAttribute('aria-activedescendant');
+  }
+  let frame = 0;
+  tree.addEventListener('scroll', () => { frame ||= requestAnimationFrame(() => { frame = 0; drawTree(); }); });
+  new ResizeObserver(() => {
+    rowHeight = $('probe').offsetHeight || rowHeight;
+    drawTree();
+  }).observe($('probe'));
+  new ResizeObserver(drawTree).observe(tree);
+
+  function select(id) {
+    selected = id;
+    const at = rowOf(id) * rowHeight, k = scale(), view = tree.clientHeight;
+    spacer.style.height = Math.min(MAX_HEIGHT, rows.length * rowHeight) + 'px';
+    if (at < tree.scrollTop * k) tree.scrollTop = at / k;
+    else if (at + rowHeight > tree.scrollTop * k + view) tree.scrollTop = (at + rowHeight - view) / k;
+    drawTree();
+    drawDetail();
+  }
+  // Opens whatever hides the value, then goes to it.
+  function reveal(id) {
+    let changed = false;
+    for (let p = doc.parent[id]; p >= 0; p = doc.parent[p]) if (!open[p]) { open[p] = 1; changed = true; }
+    if (changed) listRows();
+    select(id);
+  }
+  function toggle(id) {
+    if (!isBranch(id)) return;
+    open[id] ^= 1;
+    listRows();
+  }
+  function setAll(on) {
+    if (on) open.fill(1);
+    else {
+      open.fill(0);
+      while (doc.parent[selected] >= 0) selected = doc.parent[selected];
+    }
+    listRows();
+    select(selected);
+  }
+  $('expand').addEventListener('click', () => { settle(); if (doc) setAll(true); });
+  $('collapse').addEventListener('click', () => { settle(); if (doc) setAll(false); });
+  tree.addEventListener('click', e => {
+    const row = e.target.closest('.node');
+    if (!row) return;
+    toggle(Number(row.dataset.id));
+    select(Number(row.dataset.id));
+  });
+  // ARIA tree pattern. The tree is left to right in both languages, so the
+  // right arrow always opens.
+  tree.addEventListener('keydown', e => {
+    if (!doc || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    const at = rowOf(selected), page = Math.max(1, Math.floor(tree.clientHeight / rowHeight) - 1);
+    const go = n => select(rows[Math.min(rows.length - 1, Math.max(0, n))]);
+    if (e.key === 'ArrowDown') go(at + 1);
+    else if (e.key === 'ArrowUp') go(at - 1);
+    else if (e.key === 'PageDown') go(at + page);
+    else if (e.key === 'PageUp') go(at - page);
+    else if (e.key === 'Home') go(0);
+    else if (e.key === 'End') go(rows.length - 1);
+    else if (e.key === 'ArrowRight') {
+      if (isBranch(selected) && open[selected]) go(at + 1);
+      else { toggle(selected); select(selected); }
+    } else if (e.key === 'ArrowLeft') {
+      if (isBranch(selected) && open[selected]) { toggle(selected); select(selected); }
+      else if (doc.parent[selected] >= 0) select(doc.parent[selected]);
+    } else if (e.key === 'Enter' || e.key === ' ') { toggle(selected); select(selected); }
+    else return;
+    e.preventDefault();
+  });
+
+  function drawDetail() {
+    if (!doc || $('treeView').hidden) return;
+    const id = selected, line = num(lineOf(doc.start[id]));
+    let root = id;
+    while (doc.parent[root] >= 0) root = doc.parent[root];
+    const [before, path, after] = doc.roots > 1 ? t('whereRecord')(pathOf(doc, id), line, num(doc.idx[root] + 1)) : t('where')(pathOf(doc, id), line);
+    const p = span('', path, 'bdi');
+    p.dir = 'ltr'; // a Persian key must not turn the whole path around
+    $('where').replaceChildren(before, p, after);
+    const box = $('value');
+    let cut = false;
+    if (doc.type[id] <= ARR) {
+      const part = format(doc, indentNow() || 2, id, doc.end[id], VALUE_LIMIT);
+      cut = part.cut;
+      box.dir = 'ltr';
+      fillCode(box, part.text);
+    } else {
+      const text = valueText(doc, id);
+      cut = text.length > VALUE_LIMIT;
+      // A string is shown as its text, so Persian reads right to left.
+      box.dir = doc.type[id] === STR ? 'auto' : 'ltr';
+      box.replaceChildren();
+      marked(box, text.slice(0, VALUE_LIMIT));
+    }
+    box.scrollTop = 0;
+    $('valueCut').textContent = cut ? t('valueCutAt')(num(VALUE_LIMIT)) : '';
+  }
+  // The line table is built once per text: arrow keys ask for a line each time.
+  function lineOf(pos) {
+    if (!doc.lines) {
+      doc.lines = [0];
+      for (let at = -1; (at = doc.src.indexOf('\n', at + 1)) >= 0;) doc.lines.push(at + 1);
+    }
+    let lo = 0, hi = doc.lines.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (doc.lines[mid] <= pos) lo = mid; else hi = mid - 1;
+    }
+    return lo + 1;
+  }
+
+  // ---------- search ----------
+  // In slices, so typing stays smooth on a large file; a newer search stops it.
+  let searchRun = 0;
+  async function startSearch(jump) {
+    const run = ++searchRun;
+    query = search.value.toLowerCase();
+    matches = [];
+    matchAt = -1;
+    searchState = query && doc ? 'searching' : '';
+    drawCount();
+    if (doc && query) {
+      const found = [], d = doc, q = query;
+      let until = performance.now() + 15;
+      for (let id = 0; id < d.len; id++) {
+        if ((d.key[id] >= 0 && keyText(d, id).toLowerCase().includes(q)) ||
+            (d.type[id] > ARR && valueText(d, id).toLowerCase().includes(q))) found.push(id);
+        if ((id & 1023) === 0 && performance.now() > until) {
+          await new Promise(r => setTimeout(r));
+          if (run !== searchRun) return;
+          until = performance.now() + 15;
+        }
+      }
+      matches = found;
+      searchState = 'done';
+      if (jump && found.length) return goMatch(0);
+      drawCount();
+    }
+    drawTree();
+    drawDetail();
+  }
+  function drawCount() {
+    $('count').textContent = !searchState ? '' : searchState === 'searching' ? t('searching')
+      : !matches.length ? t('none') : t('found')(num(matchAt + 1), num(matches.length));
+    $('prev').hidden = $('next').hidden = !matches.length;
+  }
+  function goMatch(at) {
+    matchAt = (at + matches.length) % matches.length;
+    drawCount();
+    reveal(matches[matchAt]);
+  }
+  let typing = 0;
+  search.addEventListener('input', () => {
+    clearTimeout(typing);
+    typing = setTimeout(() => { typing = 0; settle(); startSearch(true); }, 120);
+  });
+  search.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    if (typing) { clearTimeout(typing); typing = 0; settle(); startSearch(true); }
+    else if (matches.length) goMatch(matchAt + (e.shiftKey ? -1 : 1));
+  });
+  $('next').addEventListener('click', () => { if (matches.length) goMatch(matchAt + 1); });
+  $('prev').addEventListener('click', () => { if (matches.length) goMatch(Math.max(matchAt, 0) - 1); });
+
+  // ---------- drawing ----------
+  // A character as the reader can recognise it: by its code when invisible.
+  function shown(pos) {
+    const c = String.fromCodePoint(currentText().codePointAt(pos) ?? 0xFFFD);
+    return /[\s\p{C}]/u.test(c) ? 'U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0') : c;
+  }
+  function errorMessage() {
+    const { code, pos, extra, line, col, openLine } = error;
+    const x = code === 'end' ? currentText()[extra] : String(extra ?? '').slice(0, 40);
+    return t('at')(num(line), num(col), t('errors')[code](isolate(shown(pos)), isolate(x), num(openLine)));
+  }
+  function drawError() {
+    $('error').hidden = !error;
+    if (error) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+    $('errorText').textContent = error ? errorMessage() : '';
+    if (!error) return;
+    const text = currentText(), { pos } = error;
+    const from = Math.max(text.lastIndexOf('\n', pos - 1) + 1, pos - 60);
+    const eol = text.indexOf('\n', pos);
+    const to = Math.min(eol < 0 ? text.length : eol, pos + 60);
+    const ch = pos < to ? String.fromCodePoint(text.codePointAt(pos)) : '';
+    $('errorCode').replaceChildren(text.slice(from, pos), span('', ch.trim() || '\u00A0', 'mark'), text.slice(pos + ch.length, to));
+    $('errorActions').hidden = held !== null;
+  }
+  $('goError').addEventListener('click', () => {
+    settle();
+    if (!error) return;
+    const { pos, line } = error, style = getComputedStyle(input);
+    input.focus();
+    input.setSelectionRange(pos, Math.min(input.value.length, pos + 1));
+    input.scrollTop = (line - 1) * parseFloat(style.lineHeight) - input.clientHeight / 2;
+    const before = pos - (input.value.lastIndexOf('\n', pos - 1) + 1);
+    input.scrollLeft = before * parseFloat(style.fontSize) * .6 - input.clientWidth / 2;
+  });
+
+  function drawNotes() {
+    const items = [];
+    for (const kind of ['inexact', 'repeated']) {
+      const ids = doc[kind];
+      if (!ids.length) continue;
+      const li = document.createElement('li');
+      const button = span('', t('show'), 'button');
+      button.type = 'button';
+      button.addEventListener('click', () => {
+        document.querySelector('input[name="view"][value="tree"]').checked = true;
+        render();
+        reveal(ids[0]);
+        tree.focus();
+      });
+      li.append(span('', t(kind)(num(ids.length), num(lineOf(doc.start[ids[0]])), ids.length === 1)), button);
+      items.push(li);
+    }
+    $('notes').replaceChildren(...items);
+  }
+
+  function render() {
+    const text = currentText();
+    input.hidden = held !== null;
+    $('held').hidden = held === null;
+    if (held !== null) $('held').textContent = t('held')(fileName || t('pasted'), sizeText(bytes));
+    $('clear').hidden = !text;
+    $('undo').hidden = !previous;
+    drawError();
+    $('result').hidden = !doc;
+    if (!doc) return;
+    $('summary').textContent = doc.roots > 1 ? t('lines')(num(doc.roots), num(doc.len), sizeText(bytes)) : t('json')(num(doc.len), sizeText(bytes), doc.len);
+    drawNotes();
+    const asText = pick('view') === 'text';
+    $('treeView').hidden = asText;
+    $('textView').hidden = !asText;
+    if (asText) {
+      const part = format(doc, indentNow(), 0, doc.len, TEXT_LIMIT);
+      fillCode($('text'), part.text);
+      $('textCut').textContent = part.cut ? t('cutAt')(num(TEXT_LIMIT)) : '';
+    } else {
+      rowHeight = $('probe').offsetHeight || rowHeight;
+      drawTree();
+      drawDetail();
+    }
+  }
+
+  function applyLang() {
+    const root = document.documentElement;
+    root.lang = lang;
+    root.dir = lang === 'fa' ? 'rtl' : 'ltr';
+    document.title = t('title');
+    document.querySelector('meta[name="description"]').content = t('desc');
+    // Each ?lang= address is its own canonical, or the hreflang pair is ignored (#30).
+    const asked = new URLSearchParams(location.search).has('lang');
+    document.querySelector('link[rel="canonical"]').href = 'https://tools.whosane.dev/json/' + (asked ? '?lang=' + lang : '');
+    for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
+    for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
+    for (const el of document.querySelectorAll('[data-i18n-placeholder]')) el.placeholder = t(el.dataset.i18nPlaceholder);
+    const langToggle = $('langToggle');
+    langToggle.textContent = lang === 'fa' ? 'English' : 'فارسی';
+    langToggle.lang = lang === 'fa' ? 'en' : 'fa';
+    for (const id in messages) if (messages[id].make) $(id).textContent = messages[id].make();
+    settle();
+    render();
+    drawCount();
+  }
+  function setLang(next, remember) {
+    if (next !== 'fa' && next !== 'en') return;
+    lang = next;
+    if (remember) try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
+    // Otherwise the old ?lang= would beat this choice after a reload (#37).
+    const url = new URL(location.href);
+    if (url.searchParams.has('lang')) {
+      url.searchParams.set('lang', lang);
+      try { history.replaceState(history.state, '', url); } catch (e) {}
+    }
+    applyLang();
+  }
+  $('langToggle').addEventListener('click', () => setLang(lang === 'fa' ? 'en' : 'fa', true));
+  window.addEventListener('storage', e => { if (e.key === LANG_KEY) setLang(e.newValue, false); });
+  window.addEventListener('message', e => {
+    // Origin as well as source: a foreign site framing the tool must not
+    // drive it (#24). file:// pages have the opaque origin "null".
+    if (e.source === window.parent && (e.origin === location.origin || location.protocol === 'file:') &&
+        e.data && e.data.type === 'tools:lang') setLang(e.data.lang, false);
+  });
+
+  // Exposed for tests/tools.test.cjs; pure functions, no text of the visitor.
+  window.jsonTool = { parse, format, inexact };
+
+  loadPrefs();
+  applyLang();
+</script>
+</body>
+</html>
