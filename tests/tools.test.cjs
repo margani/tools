@@ -99,6 +99,10 @@ async function mockCdn(page) {
 }
 
 (async () => {
+  // Fail up front: a missing library inside a route handler would kill the run without a summary.
+  const reader = fs.readFileSync(path.join(ROOT, 'reader/index.html'), 'utf8');
+  try { for (const m of reader.matchAll(/<script[^>]* src="(https:\/\/cdn\.jsdelivr\.net\/[^"]+)"/g)) libFile(m[1]); }
+  catch (e) { console.error(e.message); process.exit(2); }
   const server = await serve();
   const base = 'http://127.0.0.1:' + server.address().port;
   const browser = await chromium.launch();
