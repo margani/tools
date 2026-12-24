@@ -78,6 +78,26 @@ async function mockAzure(page, opts = {}) {
   return seen;
 }
 
+// ---- CDN stand-in ----
+// The reader's libraries are served from the copies in NODE_PATH, so Markdown is
+// tested offline with the page's own integrity hashes and CSP left on.
+function libFile(url) {
+  const m = /^https:\/\/cdn\.jsdelivr\.net\/npm\/([^@/]+)@([^/]+)\/(.+)$/.exec(url);
+  if (!m) throw new Error('unexpected CDN URL ' + url);
+  const [, pkg, version, file] = m;
+  for (const dir of (process.env.NODE_PATH || '').split(path.delimiter).filter(Boolean)) {
+    const meta = path.join(dir, pkg, 'package.json');
+    if (fs.existsSync(meta) && JSON.parse(fs.readFileSync(meta, 'utf8')).version === version) return path.join(dir, pkg, file);
+  }
+  throw new Error(pkg + '@' + version + ' is not in NODE_PATH (README "Tests")');
+}
+async function mockCdn(page) {
+  await page.route('https://cdn.jsdelivr.net/**', route => route.fulfill({
+    headers: { 'access-control-allow-origin': '*' }, contentType: 'text/javascript',
+    body: fs.readFileSync(libFile(route.request().url())),
+  }));
+}
+
 (async () => {
   const server = await serve();
   const base = 'http://127.0.0.1:' + server.address().port;
@@ -359,8 +379,40 @@ async function mockAzure(page, opts = {}) {
     await context.close();
   });
 
+  // ---------- reader ----------
+  async function markdownPage(text) {
+    const page = await open('/reader/index.html?lang=en', { before: mockCdn });
+    await page.waitForFunction(() => window.marked && window.DOMPurify, null, { timeout: 5000 });
+    await page.check('#markdown');
+    await page.fill('#input', text);
+    return page;
+  }
+
+  test('reader renders Markdown with its pinned libraries, a table ending before a numbered list', async () => {
+    const page = await markdownPage('# Title\n\n| a |\n|---|\n| 1 |\n2. item');
+    eq(await page.textContent('#out h1'), 'Title', 'heading');
+    eq(await page.locator('#out tbody tr').count(), 1, 'table rows');
+    eq(await page.textContent('#out ol li'), 'item', 'numbered list after the table');
+    eq(realErrors(page).length, 0, 'page errors: ' + realErrors(page).join(' | '));
+    await page.__ctx.close();
+  });
+
+  test('reader strips scripts, styles and forms from pasted Markdown', async () => {
+    // Each block is mostly prose, or the reader would show it as a code block.
+    const lead = 'Here is a part of the message that somebody pasted into the chat for us to read ';
+    const page = await markdownPage(['<img src="x" onerror="window.__xss=1">', '<script>window.__xss=2</script>',
+      '<style>body{color:red}</style>', '<form><input></form>', '[go](javascript:window.__xss=3)']
+      .map(html => lead + lead + html).join('\n\n'));
+    eq(await page.locator('#out pre').count(), 0, 'blocks shown as code');
+    eq(await page.locator('#out img').count(), 1, 'the image itself stays');
+    eq(await page.locator('#out script, #out style, #out form, #out [onerror], #out a[href^="javascript"]').count(), 0, 'dangerous markup');
+    await page.waitForTimeout(200);
+    eq(await page.evaluate(() => window.__xss || 0), 0, 'injected code ran');
+    await page.__ctx.close();
+  });
+
   // ---------- shared: languages, layout, tabs ----------
-  for (const tool of ['pwd-gen', 'azure-logs']) {
+  for (const tool of ['pwd-gen', 'azure-logs', 'reader']) {
     for (const width of [1280, 390]) {
       for (const l of ['fa', 'en']) {
         test(tool + ' ' + l + ' at ' + width + 'px: direction, strings, no horizontal scroll', async () => {

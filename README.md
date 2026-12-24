@@ -37,11 +37,12 @@ The pages need no server and no Cloudflare. Pick one:
 
 `tests/tools.test.cjs` drives the pages in a headless browser with
 [Playwright](https://playwright.dev) (Azure is mocked, nothing goes online).
-Playwright is not a dependency of the site; install it anywhere and point
-`NODE_PATH` at it:
+Playwright and the reader's two libraries (at the versions the page pins) are
+not dependencies of the site; install them anywhere and point `NODE_PATH` at
+them:
 
 ```sh
-npm i --prefix /tmp/pw playwright && npx --prefix /tmp/pw playwright install chromium
+npm i --prefix /tmp/pw playwright marked@18.4.4 dompurify@3.5.2 && npx --prefix /tmp/pw playwright install chromium
 NODE_PATH=/tmp/pw/node_modules node tests/tools.test.cjs
 ```
 
