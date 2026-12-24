@@ -1665,6 +1665,73 @@ async function mockCdn(page) {
     }
   });
 
+  test('azure-logs refuses a token wrapped in anything else, so it cannot reach another account (#34)', async () => {
+    const page = await open('/azure-logs/index.html?lang=en');
+    const q = 'sv=2026-01-01&sig=abc%3D';
+    const bad = [
+      'BlobEndpoint=https://acct1.blob.core.chinacloudapi.cn/;SharedAccessSignature=' + q,
+      'SAS URL: https://acct1.blob.core.chinacloudapi.cn/?' + q,
+      '//acct1.blob.core.chinacloudapi.cn/?' + q,
+      'BlobEndpoint=https://acct1.blob.core.windows.net/;SharedAccessSignature=' + q,
+      'Blob SAS URL https://acct1.blob.core.windows.net/?' + q,
+      'BlobSASURL=//acct1.blob.core.chinacloudapi.cn/?' + q,
+    ];
+    const got = await page.evaluate(list => list.map(v => window.azureLogs.parseSasInput(v).error), bad);
+    eq(got.join(), bad.map(() => 'errInput').join(), 'errors');
+    const good = [q, '?' + q, q + '&', 'sv=2026-01-01&se=2026-12-31T10:00:00Z&sig=a+b//c='];
+    eq((await page.evaluate(list => list.map(v => window.azureLogs.parseSasInput(v).error), good)).join(''), '', 'plain tokens');
+  });
+
+  test('reader keeps a short English line with one Persian word left to right (#35)', async () => {
+    const page = await open('/reader/index.html?lang=en', { before: mockCdn });
+    await page.waitForFunction(() => window.marked && window.DOMPurify);
+    const word = '\u0642\u0647\u0648\u0647', click = '\u062F\u06A9\u0645\u0647';
+    const cases = [['I love ' + word, 'ltr'], ['Click ' + click, 'ltr'], ['Say \u0633\u0644\u0627\u0645', 'ltr'],
+      ['API \u062C\u062F\u06CC\u062F', 'rtl'], ['Docker \u0686\u06CC\u0633\u062A', 'rtl']];
+    for (const [text, dir] of cases) {
+      await page.fill('#input', text);
+      eq(await page.getAttribute('#out > *', 'dir'), dir, text);
+    }
+  });
+
+  test('reader keeps code-looking prose as prose, and addresses after ")" untouched (#35)', async () => {
+    const page = await open('/reader/index.html?lang=en', { before: mockCdn });
+    await page.waitForFunction(() => window.marked && window.DOMPurify);
+    await page.check('#markdown');
+    const wrong = [];
+    for (const text of ['Rock && Roll', 'See (Figure 2);', 'E = mc2', '"Yes": he said', 'class action lawsuits:', 'Name = Ali', 'Overview(2026)']) {
+      await page.fill('#input', text);
+      if (await page.$('#out pre')) wrong.push(text);
+    }
+    eq(wrong.join(' | '), '', 'shown as code');
+    for (const text of ['cd app && npm i', 'x = 5', 'class Foo(Base):', '"name": "x",', 'render(2);']) {
+      await page.fill('#input', text);
+      if (!await page.$('#out pre')) wrong.push(text);
+    }
+    eq(wrong.join(' | '), '', 'no longer code');
+    await page.check('#fixLetters');
+    const path = 'https://example.com/a_(b)_\u064A';
+    await page.fill('#input', path);
+    assert((await page.textContent('#out')).includes(path), 'bare address was rewritten');
+  });
+
+  test('?lang= follows a language chosen on another page, so a reload keeps it (#37)', async () => {
+    for (const dir of ['reader', 'pwd-gen', 'azure-logs']) {
+      const page = await open('/' + dir + '/index.html?lang=fa');
+      const other = await page.__ctx.newPage();
+      await other.goto(base + '/' + dir + '/index.html?lang=fa');
+      await other.click('#langToggle');
+      await page.waitForFunction(() => document.documentElement.lang === 'en');
+      eq(new URL(page.url()).searchParams.get('lang'), 'en', dir);
+      await page.__ctx.close();
+    }
+  });
+
+  test('nested dotfiles stay out of the site and the old reader address has a full canonical (#37, #30)', async () => {
+    assert(fs.readFileSync(path.join(ROOT, '.dockerignore'), 'utf8').split('\n').includes('**/.*'), 'nested dotfiles reach the image');
+    assert(fs.readFileSync(path.join(ROOT, 'persian-reader/index.html'), 'utf8').includes('rel="canonical" href="https://tools.whosane.dev/reader/"'), 'canonical');
+  });
+
   for (const { name, fn } of tests) {
     try { await fn(); passed++; console.log('ok   ' + name); }
     catch (e) { failed++; console.log('FAIL ' + name + '\n     ' + e.message.split('\n')[0]); }
