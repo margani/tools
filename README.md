@@ -20,6 +20,7 @@ The reader used to live at `/persian-reader/`; that address still forwards to
 | [Reader](reader/) | Paste Persian or English text (or both) and read it in the right direction and a clear font, plain or rendered as Markdown, with reading settings (font, size, spacing, width, colour themes, reading ruler, focus view). | https://tools.whosane.dev/reader/ |
 | [Password generator](pwd-gen/) | A random password of the length and character sets you choose, from `crypto.getRandomValues`, with a strength bar, an option for shell-safe symbols, and copy. Nothing is stored or sent. | https://tools.whosane.dev/pwd-gen/ |
 | [Azure logs](azure-logs/) | Read Azure Monitor resource logs from your storage account with a SAS token, grouped by resource, with paging and filters. The browser calls Azure Blob Storage directly; the token is never stored. The page explains the CORS rule the account needs. | https://tools.whosane.dev/azure-logs/ |
+| [Time converter](time/) | Paste a Unix time (seconds to nanoseconds), an ISO 8601, .NET or Azure date, or a Jalali date, and see it as Unix time, UTC, Tehran and your browser's zone, in both calendars, each with a copy button. It says how it read the input. | https://tools.whosane.dev/time/ |
 
 ## Run it yourself
 
