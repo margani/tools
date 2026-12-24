@@ -15,9 +15,10 @@ Plain static HTML: no frameworks, no build step, no npm, no CI workflows.
   never left/right, so both directions work.
 - The language comes from `?lang=` if given, else `localStorage['tools:lang']`, else the
   browser (any `fa*` language → فارسی, otherwise English). Every page has a switch that
-  stores the choice; tools also follow a `storage` event and a
-  `{ type: 'tools:lang', lang }` message from their parent tab bar. The static markup
-  holds the Persian text; the script applies the language on load.
+  stores the choice and, when `?lang=` is in the address, updates it there too
+  (`history.replaceState`), or the old value would win after a reload; tools also follow
+  a `storage` event and a `{ type: 'tools:lang', lang }` message from their parent tab
+  bar. The static markup holds the Persian text; the script applies the language on load.
 - Every Persian line must start with a Persian letter, not an emoji, number or Latin
   word, so the bidi algorithm picks RTL. Put emoji at the end of the line.
 - Code, comments and file names are in English.
@@ -40,7 +41,7 @@ Plain static HTML: no frameworks, no build step, no npm, no CI workflows.
 ## Tests
 
 - `tests/tools.test.cjs` drives the pages in headless Chromium with Playwright, which
-  is not a site dependency: install it outside the repo and run
+  is not a site dependency: install it, with the reader's pinned libraries, outside the repo and run
   `NODE_PATH=<dir>/node_modules node tests/tools.test.cjs` (README "Tests"). It serves
   the repo itself, blocks all other network, and mocks Azure Blob Storage.
 - A new tool adds its checks there, plus the shared fa/en × 1280/390 loop.
@@ -50,8 +51,9 @@ Plain static HTML: no frameworks, no build step, no npm, no CI workflows.
 The root `index.html` is a tab workspace: a plain click on a tool card opens the tool
 in a new in-page tab (an iframe), so one tool can be open several times next to
 others; Ctrl/Shift/middle click still opens a real browser tab. Tabs can be laid out
-horizontally or vertically (remembered in localStorage). Open tabs are not restored
-after a reload, since their content lives only inside each tab.
+horizontally or vertically (remembered in localStorage; windows up to 37.5em wide always
+get the horizontal bar). Open tabs are not restored after a reload, since their content
+lives only inside each tab.
 
 Every tool must behave inside a tab:
 - When `window.parent !== window`, add the class `embedded` to `<html>` and hide its
@@ -64,6 +66,11 @@ Every tool must behave inside a tab:
   `parent.postMessage({ type: 'tools:title', title }, targetOrigin)`, where
   `targetOrigin` is `location.origin`, or `'*'` only under `file://` (no origin to
   name). An empty title restores the tool's name. See `reader/index.html`.
+- If closing the tab would lose something the visitor put in (text, loaded logs), say so
+  with `parent.postMessage({ type: 'tools:dirty', dirty: true }, targetOrigin)` (same
+  `targetOrigin`), and send `dirty: false` once there is nothing to lose. The root page
+  then asks before closing that tab, and before the page is left while any tab is dirty.
+  It takes both messages only from its own iframes and origin.
 
 ## Adding a tool
 

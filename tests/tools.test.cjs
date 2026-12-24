@@ -99,6 +99,10 @@ async function mockCdn(page) {
 }
 
 (async () => {
+  // Fail up front: a missing library inside a route handler would kill the run without a summary.
+  const reader = fs.readFileSync(path.join(ROOT, 'reader/index.html'), 'utf8');
+  try { for (const m of reader.matchAll(/<script[^>]* src="(https:\/\/cdn\.jsdelivr\.net\/[^"]+)"/g)) libFile(m[1]); }
+  catch (e) { console.error(e.message); process.exit(2); }
   const server = await serve();
   const base = 'http://127.0.0.1:' + server.address().port;
   const browser = await chromium.launch();
@@ -202,6 +206,105 @@ async function mockCdn(page) {
     await page.__ctx.close();
   });
 
+  test('pwd-gen length box: 1e2 is 100, limits and empty still handled', async () => {
+    const page = await open('/pwd-gen/index.html?lang=en');
+    for (const [typed, want] of [['1e2', 100], ['12', 12], ['1', 4], ['999', 128], ['', 20]]) {
+      await page.fill('#lengthNum', '');
+      await page.locator('#lengthNum').pressSequentially(typed);
+      await page.press('#lengthNum', 'Tab');
+      eq((await page.inputValue('#output')).length, want, 'length for "' + typed + '"');
+      eq(await page.inputValue('#lengthNum'), String(want), 'box after "' + typed + '"');
+    }
+    await page.__ctx.close();
+  });
+
+  test('pwd-gen entropy counts the at-least-one-of-each rule', async () => {
+    const page = await open('/pwd-gen/index.html?lang=en');
+    const r = await page.evaluate(() => {
+      const g = window.pwdGen;
+      const all = { lower: true, upper: true, digits: true, symbols: true, eachSet: true };
+      return { four: g.entropyBits({ ...all, length: 4 }), long: g.entropyBits({ ...all, length: 128 }),
+        three: g.entropyBits({ length: 3, lower: true, digits: true, eachSet: true }),
+        one: g.entropyBits({ length: 10, digits: true, eachSet: true }) };
+    });
+    // Length 4 is one of each set in any of 4! orders.
+    assert(Math.abs(r.four - Math.log2(24 * 26 * 26 * 10 * 28)) < 1e-9, 'length 4: ' + r.four);
+    // Length 3 from two sets, by going through every outcome of the generator.
+    const seen = new Map();
+    let total = 0;
+    for (let a = 0; a < 26; a++) for (let b = 26; b < 36; b++) for (let c = 0; c < 36; c++) {
+      for (const w of [[a, b, c], [a, c, b], [b, a, c], [b, c, a], [c, a, b], [c, b, a]]) { seen.set(w.join(), (seen.get(w.join()) || 0) + 1); total++; }
+    }
+    const exact = [...seen.values()].reduce((h, n) => h - n / total * Math.log2(n / total), 0);
+    assert(Math.abs(r.three - exact) < 1e-9, 'length 3: ' + r.three + ', enumerated ' + exact);
+    assert(Math.abs(r.one - 10 * Math.log2(10)) < 1e-9, 'one set: ' + r.one);
+    assert(r.long < 128 * Math.log2(90) && r.long > 128 * Math.log2(90) - 1, 'length 128: ' + r.long);
+    await page.__ctx.close();
+  });
+
+  test('pwd-gen shell-safe option: the shell takes the password literally', async () => {
+    const page = await open('/pwd-gen/index.html?lang=en');
+    await page.check('#shellSafe');
+    const list = await page.evaluate(() => Array.from({ length: 300 }, () =>
+      window.pwdGen.generate({ length: 24, lower: true, upper: true, digits: true, symbols: true, eachSet: true, shellSafe: true })));
+    const out = require('child_process').execFileSync('sh', ['-c', 'printf "%s\\n" ' + list.join(' ')], { encoding: 'utf8' });
+    eq(out, list.join('\n') + '\n', 'passwords after the shell');
+    assert(list.every(p => /[^A-Za-z0-9]/.test(p)), 'a symbol in every password');
+    const symbols = (await page.inputValue('#output')).replace(/[A-Za-z0-9]/g, '');
+    assert(/^[%+,.\/:@_]+$/.test(symbols), 'symbols in the shown password: ' + symbols);
+    await page.reload();
+    eq(await page.isChecked('#shellSafe'), true, 'option remembered');
+    await page.uncheck('#symbols');
+    eq(await page.isDisabled('#shellSafe'), true, 'disabled without symbols');
+    await page.__ctx.close();
+  });
+
+  test('pwd-gen shows a long password whole at 390px, title above the intro', async () => {
+    for (const l of ['fa', 'en']) {
+      const page = await open('/pwd-gen/index.html?lang=' + l, { width: 390 });
+      await page.fill('#lengthNum', '128');
+      await page.dispatchEvent('#lengthNum', 'change');
+      const r = await page.evaluate(() => {
+        const o = document.getElementById('output');
+        const box = s => document.querySelector(s).getBoundingClientRect();
+        return { cutX: o.scrollWidth - o.clientWidth, cutY: o.scrollHeight - o.clientHeight, title: box('h1').bottom, links: box('.header-end').bottom };
+      });
+      assert(r.cutX <= 0 && r.cutY <= 0, l + ' password cut off: ' + JSON.stringify(r));
+      assert(r.links <= r.title + 8, l + ' links wrapped between the title and the intro: ' + JSON.stringify(r));
+      await page.__ctx.close();
+    }
+  });
+
+  test('pwd-gen copy failure stays, follows the language, and has no Ctrl+C on touch', async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    await context.route(u => !u.href.startsWith(base), r => r.abort());
+    await context.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('no')) } }));
+    const page = await context.newPage();
+    await page.goto(base + '/pwd-gen/index.html?lang=en');
+    await page.click('#copy');
+    await page.waitForFunction(() => document.getElementById('status').textContent);
+    const msg = await page.textContent('#status');
+    assert(!/Ctrl/.test(msg), 'message on touch: ' + msg);
+    await page.waitForTimeout(3200);
+    eq(await page.textContent('#status'), msg, 'message after 3 s');
+    await page.click('#langToggle');
+    assert(/^[\u0600-\u06FF]/.test(await page.textContent('#status')), 'message in Persian after the switch');
+    await page.click('#regen');
+    eq(await page.textContent('#status'), '', 'message after a new password');
+    const small = await page.$$eval('button, input[type=range], input[type=number], .check', els => els
+      .filter(e => e.offsetParent && e.getBoundingClientRect().height < 44).map(e => e.id || e.className));
+    eq(small.join(), '', 'touch targets under 44px');
+    await context.close();
+  });
+
+  test('pwd-gen has main and no motion when reduced motion is asked for', async () => {
+    const page = await open('/pwd-gen/index.html?lang=en');
+    eq(await page.locator('main #output').count(), 1, 'password inside <main>');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    eq(await page.$eval('#meterFill', e => getComputedStyle(e).transitionDuration), '0s', 'meter transition');
+    await page.__ctx.close();
+  });
+
   // ---------- azure-logs ----------
   test('azure-logs helpers: SAS URL, resource id, records formats', async () => {
     const page = await open('/azure-logs/index.html?lang=en');
@@ -261,7 +364,7 @@ async function mockCdn(page) {
     const times = await page.$$eval('#records .time', els => els.map(e => e.textContent));
     eq(times[0], '2026-11-02 10:30:00 UTC', 'newest record first');
     // The malformed line is reported on its blob.
-    assert((await page.textContent('#blobs')).includes('1 unreadable lines'), 'bad line reported');
+    assert(/1 unreadable line(?!s)/.test(await page.textContent('#blobs')), 'bad line reported, in the singular');
     // Filters.
     await page.click('.res-chip:nth-child(3)');
     await page.waitForFunction(() => /1 of 4 records/.test(document.getElementById('recordCount').textContent));
@@ -330,6 +433,444 @@ async function mockCdn(page) {
     await page.fill('#containerName', C);
     await page.click('#list');
     await page.waitForFunction(() => document.querySelectorAll('#blobs li').length === 2);
+    await page.__ctx.close();
+  });
+
+  // ---------- azure-logs: audit fixes (#29, #31-#34) ----------
+  // A small account whose blobs, pages and delays each test sets itself.
+  // opts: bodies {name: text}, sizes {name: bytes}, containers, containerPages,
+  // marker (NextMarker of page 1), delay(url) → promise, lang, width, touch.
+  async function azure(opts = {}) {
+    const page = await open('/azure-logs/index.html?lang=' + (opts.lang || 'en'), { width: opts.width, init: opts.init, before: async p => {
+      p.seen = [];
+      p.bodies = opts.bodies || { [BLOBS[0]]: rec(RES_A, '2026-11-02T09:00:00Z', 'Cat', 'op9', 'Info'), [BLOBS[1]]: rec(RES_A, '2026-11-02T10:00:00Z', 'Cat', 'op10', 'Info') };
+      await p.__ctx.route(u => u.hostname.includes('.blob.'), async route => {
+        const u = new URL(route.request().url());
+        p.seen.push(u);
+        if (opts.delay) await opts.delay(u);
+        const reply = body => route.fulfill({ headers: { 'access-control-allow-origin': '*' }, body }).catch(() => {}); // aborted meanwhile
+        const where = decodeURIComponent(u.pathname);
+        if (where === '/') {
+          const pages = opts.containerPages || [opts.containers || ['c-one', 'c-two']];
+          const n = Number(u.searchParams.get('marker') || 0);
+          return reply(xml('<E><Containers>' + pages[n].map(c => '<Container><Name>' + c + '</Name></Container>').join('') + '</Containers><NextMarker>' + (n + 1 < pages.length ? n + 1 : '') + '</NextMarker></E>'));
+        }
+        if (u.searchParams.get('comp') === 'list') {
+          const prefix = u.searchParams.get('prefix') || '';
+          const names = Object.keys(p.bodies).filter(n => n.startsWith(prefix));
+          return reply(xml('<E><Blobs>' + names.map(n => '<Blob><Name>' + n + '</Name><Properties><Content-Length>' + (opts.sizes?.[n] || p.bodies[n].length) + '</Content-Length></Properties></Blob>').join('') +
+            '</Blobs><NextMarker>' + (u.searchParams.get('marker') ? '' : opts.marker || '') + '</NextMarker></E>'));
+        }
+        return reply(p.bodies[where.split('/').slice(2).join('/')] ?? '');
+      });
+    } });
+    page.setDefaultTimeout(4000);
+    return page;
+  }
+  async function azConnect(page) {
+    await page.fill('#account', ACCOUNT);
+    await page.fill('#sas', SAS);
+    await page.click('#connect');
+    await page.waitForSelector('#browseCard:not([hidden])');
+  }
+  async function azList(page) {
+    await page.click('#list');
+    await page.waitForFunction(() => document.querySelector('#blobs li') && !document.getElementById('browseMsg').textContent);
+  }
+  async function azLoad(page) {
+    await page.click('#loadAll');
+    await page.waitForFunction(() => document.querySelector('#records li') && !document.getElementById('browseMsg').textContent);
+  }
+  const counts = page => page.textContent('#recordCount');
+  const active = page => page.evaluate(() => { const a = document.activeElement; return a.id || a.className || a.tagName; });
+  const off = (page, sel) => page.$eval(sel, b => b.disabled || b.getAttribute('aria-disabled') === 'true');
+  const deferred = () => { let release; const gate = new Promise(r => { release = r; }); return { gate, release }; };
+
+  test('azure-logs: listing and loading again replaces records, a grown blob is offered again', async () => {
+    const page = await azure();
+    await azConnect(page); await azList(page); await azLoad(page);
+    eq(await counts(page), '2 of 2 records', 'first load');
+    page.bodies[BLOBS[1]] += '\n' + rec(RES_A, '2026-11-02T10:30:00Z', 'Cat', 'op1030', 'Info');
+    await azList(page);
+    assert(/newer data/.test(await page.textContent('#blobs li:nth-child(2)')), 'grown blob marked');
+    await azLoad(page);
+    eq(await counts(page), '3 of 3 records', 'after listing and loading again');
+    assert((await page.textContent('.res-chip:nth-child(2)')).includes('(3)'), 'resource count');
+    await page.__ctx.close();
+  });
+
+  test('azure-logs: Reload on one blob replaces its records', async () => {
+    const page = await azure();
+    await azConnect(page); await azList(page); await azLoad(page);
+    page.bodies[BLOBS[1]] += '\n' + rec(RES_A, '2026-11-02T10:30:00Z', 'Cat', 'op1030', 'Info');
+    await page.click('#blobs li:nth-child(2) button');
+    await page.waitForFunction(() => /3 of 3/.test(document.getElementById('recordCount').textContent));
+    eq(await page.locator('#records li').count(), 3, 'rows');
+    await page.__ctx.close();
+  });
+
+  test('azure-logs: Disconnect during a listing or a load leaves the buttons usable', async () => {
+    for (const phase of ['list', 'load']) {
+      const { gate, release } = deferred();
+      let hold = true;
+      const page = await azure({ delay: u => hold && (phase === 'list' ? u.searchParams.has('restype') : u.pathname.endsWith('.json')) ? gate : null });
+      await azConnect(page);
+      if (phase === 'list') await page.click('#list');
+      else { await azList(page); await page.click('#loadAll'); }
+      await page.waitForTimeout(100);
+      await page.click('#disconnect');
+      hold = false; release();
+      await page.waitForTimeout(200);
+      await azConnect(page);
+      eq(await off(page, '#list'), false, 'List disabled after a cut-off ' + phase);
+      await azList(page);
+      eq(await off(page, '#loadAll'), false, 'Load all disabled after a cut-off ' + phase);
+      await azLoad(page);
+      await page.__ctx.close();
+    }
+  });
+
+  test('azure-logs: Next page continues the listing on screen, not the edited fields', async () => {
+    const page = await azure({ marker: 'MARK1' });
+    await azConnect(page); await azList(page);
+    await page.fill('#prefix', 'other');
+    await page.click('#more');
+    await page.waitForFunction(() => document.getElementById('more').hidden);
+    const u = page.seen[page.seen.length - 1];
+    eq(u.searchParams.get('marker'), 'MARK1', 'marker');
+    eq(u.searchParams.get('prefix'), null, 'prefix of the first page');
+    await page.__ctx.close();
+  });
+
+  test('azure-logs: a newer listing drops the answer of an older one', async () => {
+    const page = await azure({ bodies: { 'slow-blob': '', 'fast-blob': '' }, delay: u => u.searchParams.get('prefix') === 'slow' ? new Promise(r => setTimeout(r, 400)) : null });
+    await azConnect(page);
+    for (const p of ['slow', 'fast']) { await page.fill('#prefix', p); await page.press('#prefix', 'Enter'); }
+    await page.waitForTimeout(700);
+    eq((await page.$$eval('#blobs .name', e => e.map(x => x.textContent))).join(), 'fast-blob', 'blobs listed');
+    await page.__ctx.close();
+  });
+
+  test('azure-logs: switching container clears the old blobs and records', async () => {
+    const page = await azure();
+    await azConnect(page); await azList(page); await azLoad(page);
+    await page.selectOption('#containerSel', 'c-two');
+    eq(await page.isVisible('#logsCard'), false, 'old records visible');
+    eq(await page.locator('#blobs li').count(), 0, 'old blobs');
+    await page.__ctx.close();
+  });
+
+  test('azure-logs: times are converted to UTC, and read as UTC without a zone', async () => {
+    const page = await azure({ bodies: { a: ['2026-11-02T12:00:00+03:30', '2026-11-02T08:00:00.1234567', '11/2/2026 7:30:00 PM', 'soon'].map(x => rec(RES_A, x, 'C', 'o', 'l')).join('\n') } });
+    await azConnect(page); await azList(page); await azLoad(page);
+    eq((await page.$$eval('#records .time', e => e.map(x => x.textContent))).join('|'),
+      '2026-11-02 19:30:00 UTC|2026-11-02 08:30:00 UTC|2026-11-02 08:00:00 UTC|soon', 'times, newest first');
+    await page.__ctx.close();
+  });
+
+  test('azure-logs: search finds text with backslashes and quotes', async () => {
+    const page = await azure({ bodies: { a: rec(RES_A, '2026-11-02T09:00:00Z', 'C', 'o', 'l', { path: 'C:\\temp\\a', msg: 'say "hi"' }) + '\n' + rec(RES_A, '2026-11-02T09:00:00Z', 'C', 'o', 'l') } });
+    await azConnect(page); await azList(page); await azLoad(page);
+    for (const q of ['C:\\temp', 'C:\\\\temp', 'say "hi"', 'say \\"hi\\"']) {
+      await page.fill('#q', q);
+      eq(await counts(page), '1 of 2 records', 'search for ' + q);
+    }
+    await page.__ctx.close();
+  });
+
+  test('azure-logs: a 600 MB blob is streamed, not read as empty', async () => {
+    const page = await azure({ bodies: { big: 'x' }, init: () => {
+      const real = window.fetch;
+      window.fetch = (url, o) => {
+        if (!String(url).includes('/big?')) return real(url, o);
+        const enc = new TextEncoder(), blank = new Uint8Array(1048576).fill(32);
+        blank[blank.length - 1] = 10;
+        let i = 0;
+        return Promise.resolve(new Response(new ReadableStream({ pull(c) {
+          if (i++ < 600) return c.enqueue(blank);
+          c.enqueue(enc.encode('{"time":"2026-11-02T09:00:00Z","operationName":"last"}'));
+          c.close();
+        } })));
+      };
+    } });
+    await azConnect(page); await azList(page);
+    await page.click('#loadAll');
+    await page.waitForFunction(() => !document.getElementById('logsCard').hidden, null, { timeout: 60000 });
+    eq(await page.locator('#records .op').count(), 1, 'records of the large blob');
+    eq(await page.textContent('#records .op'), 'last', 'record at its end');
+    await page.__ctx.close();
+  });
+
+  test('azure-logs: a large blob asks first and is left out of Load all', async () => {
+    const page = await azure({ sizes: { [BLOBS[1]]: 200 * 1048576 } });
+    await azConnect(page); await azList(page);
+    await page.click('#loadAll');
+    await page.waitForFunction(() => /1 large blob was left out/.test(document.getElementById('browseMsg').textContent));
+    eq(page.seen.filter(u => u.pathname.endsWith('.json')).length, 1, 'blobs downloaded by Load all');
+    const btn = page.locator('#blobs li:nth-child(2) button');
+    await btn.click();
+    assert(/200 MB/.test(await page.textContent('#browseMsg')), 'warning with the size');
+    eq(page.seen.filter(u => u.pathname.endsWith('.json')).length, 1, 'downloaded before the second click');
+    await btn.click();
+    await page.waitForFunction(() => /2 of 2/.test(document.getElementById('recordCount').textContent));
+    await page.__ctx.close();
+  });
+
+  test('azure-logs: every page of containers is listed', async () => {
+    const page = await azure({ containerPages: [['c-one'], ['c-two'], ['c-three']] });
+    await azConnect(page);
+    eq(await page.textContent('#connectMsg'), 'Connected; 3 containers found.', 'containers');
+    eq(await page.locator('#containerSel option').count(), 4, 'options, with the one for typing');
+    await page.__ctx.close();
+  });
+
+  test('azure-logs: JSON arrays and Storage Analytics lines are parsed', async () => {
+    const line = '2.0;2019-02-25T20:06:55.9794046Z;ListBlobs;OAuthSuccess;200;250;46;bearer;samples;samples;blob;"https://samples.blob.core.windows.net/c?restype=container&amp;comp=list";"/samples/c";470b9e55;0;200.59.21.176:52659;2018-03-28;2682;0;295;5184;0;;;""0x8D15"";;;"Mozilla/5.0 (Windows NT 10.0; Win64)";;"e598"';
+    const page = await azure({ bodies: { log: line }, containers: [] });
+    const r = await page.evaluate(line => {
+      const p = window.azureLogs.parseRecords;
+      return { one: p('[{"a":1},{"b":2}]'), pretty: p('[\n{"a":1},\n{"b":2}\n]'), wrapped: p('{\n "records": [\n  {"a":1}\n ]\n}'), logs: p(line + '\n1.0;x') };
+    }, line);
+    eq(r.one.records.length, 2, 'one-line array');
+    eq(r.pretty.records.length + '/' + r.pretty.bad, '2/0', 'array over several lines');
+    eq(r.wrapped.records.length + '/' + r.wrapped.bad, '1/0', 'pretty-printed records object');
+    eq(r.logs.records.length + '/' + r.logs.bad, '1/1', 'storage lines');
+    const s = r.logs.records[0];
+    eq([s.operationName, s.resultType, s.resultSignature, s.requestUrl, s.etag, s.userAgent].join('|'),
+      'ListBlobs|OAuthSuccess|200|https://samples.blob.core.windows.net/c?restype=container&comp=list|0x8D15|Mozilla/5.0 (Windows NT 10.0; Win64)', 'storage fields');
+    await azConnect(page);
+    await page.fill('#containerName', '$logs');
+    await azList(page); await azLoad(page);
+    eq(await page.textContent('#records .time'), '2019-02-25 20:06:55 UTC', 'time of a $logs record');
+    await page.__ctx.close();
+  });
+
+  test('azure-logs: an open record stays open when a blob loads or the language changes', async () => {
+    const page = await azure();
+    await azConnect(page); await azList(page);
+    await page.click('#blobs li:nth-child(1) button');
+    await page.click('#records summary');
+    await page.waitForSelector('#records pre');
+    const open = () => page.$$eval('#records details[open]', e => e.map(d => d.querySelector('.op').textContent + ':' + !!d.querySelector('pre')).join());
+    await page.click('#blobs li:nth-child(2) button');
+    await page.waitForFunction(() => document.querySelectorAll('#records li').length === 2);
+    eq(await open(), 'op9:true', 'after another blob');
+    await page.click('#langToggle');
+    eq(await open(), 'op9:true', 'after a language switch');
+    await page.__ctx.close();
+  });
+
+  test('azure-logs: a SAS URL of another account, cloud or endpoint stops before any request', async () => {
+    const url = host => 'https://' + host + '/c-one?' + SAS;
+    for (const [typed, sas, want] of [
+      [ACCOUNT, url('other9.blob.core.windows.net'), /acct1.*other9/],
+      [ACCOUNT, url('acct1.blob.core.chinacloudapi.cn'), /chinacloudapi\.cn.*public Azure cloud/],
+      ['', url('acct1.blob.core.chinacloudapi.cn'), /chinacloudapi\.cn/],
+      [ACCOUNT, 'acct1.blob.core.usgovcloudapi.net/c-one?' + SAS, /usgovcloudapi\.net/],
+      [ACCOUNT, url('acct1-secondary.blob.core.windows.net'), /secondary/],
+      ['acct1-secondary', SAS, /secondary/],
+      [ACCOUNT, url('acct1.blob.core.windows.net').replace('c-one', '%E0%A4'), /URL is damaged/],
+      [ACCOUNT, SAS.replace('%3D%3D', '%3'), /percent code/],
+      ['averyveryverylongaccountname', SAS, /3 to 24/],
+    ]) {
+      const page = await azure();
+      await page.fill('#account', typed);
+      await page.fill('#sas', sas);
+      await page.click('#connect');
+      await page.waitForTimeout(150);
+      const msg = await page.textContent('#connectMsg');
+      const name = typed + ' + ' + sas.slice(0, 50);
+      eq(page.seen.length, 0, 'requests sent for ' + name);
+      assert(want.test(msg), 'message for ' + name + ': ' + msg);
+      eq(realErrors(page).length, 0, 'page errors: ' + realErrors(page).join(' | '));
+      await page.__ctx.close();
+    }
+  });
+
+  test('azure-logs: quoted tokens and http:// URLs connect, over https', async () => {
+    for (const sas of ['"' + SAS + '"', "'?" + SAS + "'", 'http://acct1.blob.core.windows.net/?' + SAS, 'acct1.blob.core.windows.net/?' + SAS]) {
+      const page = await azure();
+      await page.fill('#account', ACCOUNT);
+      await page.fill('#sas', sas);
+      await page.click('#connect');
+      await page.waitForSelector('#browseCard:not([hidden])');
+      eq(page.seen[0].protocol + page.seen[0].hostname, 'https:acct1.blob.core.windows.net', 'request');
+      eq(page.seen[0].searchParams.get('sig'), decodeURIComponent(SIG), 'signature sent for ' + sas.slice(0, 20));
+      await page.__ctx.close();
+    }
+  });
+
+  test('azure-logs: focus ring and field borders reach 3:1 in both themes', async () => {
+    for (const scheme of ['light', 'dark']) {
+      const page = await open('/azure-logs/index.html?lang=en', { scheme });
+      const r = await page.evaluate(() => {
+        const css = getComputedStyle(document.documentElement), hex = n => css.getPropertyValue(n).trim();
+        const lum = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((s, v, i) => s + v * [.2126, .7152, .0722][i], 0);
+        const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+        const out = {};
+        for (const f of ['--focus', '--control-border']) for (const b of ['--bg', '--surface']) out[f + b] = /^#[0-9a-f]{6}$/i.test(hex(f)) ? ratio(hex(f), hex(b)) : 0;
+        const probe = document.createElement('i'); probe.style.color = 'var(--control-border)'; document.body.append(probe);
+        return { out, border: getComputedStyle(document.getElementById('sas')).borderTopColor, want: getComputedStyle(probe).color };
+      });
+      for (const [k, v] of Object.entries(r.out)) assert(v >= 3, scheme + ' ' + k + ' is ' + v.toFixed(2) + ':1');
+      eq(r.border, r.want, 'field border colour');
+      await page.__ctx.close();
+    }
+  });
+
+  test('azure-logs: landmarks, named sections, focusable scroll areas, isolated Latin', async () => {
+    const page = await azure({ lang: 'fa' });
+    eq(await page.locator('main').count(), 1, 'main');
+    await azConnect(page); await azList(page); await azLoad(page);
+    await page.click('#records summary');
+    await page.waitForSelector('#records pre');
+    const r = await page.evaluate(() => ({
+      unnamed: [...document.querySelectorAll('section')].filter(s => !s.getAttribute('aria-label') && !document.getElementById(s.getAttribute('aria-labelledby'))?.textContent).length,
+      pres: [...document.querySelectorAll('pre')].map(p => p.tabIndex + (p.getAttribute('aria-label') ? '' : ' unnamed')).join(),
+      paths: [...document.querySelectorAll('ol[data-lang="fa"] bdi[dir="ltr"]')].map(b => b.textContent).join('|'),
+    }));
+    eq(r.unnamed, 0, 'sections without a name');
+    eq(r.pres, '0,0,0', 'pre areas');
+    for (const p of ['Settings', 'Resource sharing (CORS)', 'file://']) assert(r.paths.includes(p), p + ' not isolated');
+    await page.__ctx.close();
+  });
+
+  test('azure-logs: a connection error is tied to its field', async () => {
+    const page = await open('/azure-logs/index.html?lang=en', { before: p => mockAzure(p) });
+    await page.fill('#account', ACCOUNT);
+    await page.fill('#sas', SAS.replace(SIG, 'd3Jvbmc%3D'));
+    await page.click('#connect');
+    await page.waitForFunction(() => /signature was not accepted/.test(document.getElementById('connectMsg').textContent));
+    eq(await page.getAttribute('#sas', 'aria-invalid'), 'true', 'aria-invalid');
+    assert((await page.getAttribute('#sas', 'aria-describedby') || '').includes('connectMsg'), 'aria-describedby');
+    await page.click('#langToggle');
+    assert(/[\u0600-\u06FF]/.test(await page.textContent('#connectMsg')), 'error lost or untranslated after a language switch');
+    await page.fill('#sas', 'x');
+    eq(await page.getAttribute('#sas', 'aria-invalid'), null, 'cleared on typing');
+    await page.__ctx.close();
+  });
+
+  test('azure-logs: focus after connecting (failure, success) and disconnecting', async () => {
+    let page = await open('/azure-logs/index.html?lang=en', { before: p => mockAzure(p) });
+    await page.fill('#account', ACCOUNT);
+    await page.fill('#sas', SAS.replace(SIG, 'd3Jvbmc%3D'));
+    await page.focus('#connect'); await page.keyboard.press('Enter');
+    await page.waitForFunction(() => /signature/.test(document.getElementById('connectMsg').textContent));
+    eq(await active(page), 'sas', 'after a failed connect');
+    await page.fill('#sas', SAS);
+    await page.focus('#connect'); await page.keyboard.press('Enter');
+    await page.waitForSelector('#browseCard:not([hidden])');
+    eq(await active(page), 'containerSel', 'after connect');
+    await page.focus('#disconnect'); await page.keyboard.press('Enter');
+    eq(await active(page), 'account', 'after disconnect');
+    await page.__ctx.close();
+  });
+
+  test('azure-logs: focus after List, Next page, Load and Load all', async () => {
+    const page = await azure({ marker: 'M' });
+    await azConnect(page);
+    await page.focus('#list'); await page.keyboard.press('Enter');
+    await page.waitForSelector('#blobs li'); await page.waitForTimeout(50);
+    eq(await active(page), 'list', 'after List');
+    page.bodies['third'] = rec(RES_B, '2026-11-02T11:00:00Z', 'Cat', 'op11', 'Info');
+    await page.focus('#more'); await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelectorAll('#blobs li').length === 3); await page.waitForTimeout(50);
+    eq(await page.evaluate(() => [...document.querySelectorAll('#blobs button')].indexOf(document.activeElement)), 2, 'first new blob after the last page');
+    await page.focus('#blobs button'); await page.keyboard.press('Enter');
+    await page.waitForSelector('#records li'); await page.waitForTimeout(50);
+    eq(await page.evaluate(() => [...document.querySelectorAll('#blobs button')].indexOf(document.activeElement)), 0, 'after Load');
+    await page.focus('#loadAll'); await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelectorAll('#records li').length === 3); await page.waitForTimeout(50);
+    eq(await active(page), 'logsTitle', 'after Load all');
+    await page.__ctx.close();
+  });
+
+  test('azure-logs: focus after a resource chip and Next on the last page of records', async () => {
+    const page = await azure({ bodies: { a: Array.from({ length: 150 }, (_, i) => rec(RES_A, '2026-11-02T09:00:00Z', 'Cat', 'op' + i, 'Info')).join('\n') } });
+    await azConnect(page); await azList(page); await azLoad(page);
+    await page.focus('.res-chip:nth-child(2)'); await page.keyboard.press('Enter'); await page.waitForTimeout(50);
+    eq(await page.evaluate(() => document.activeElement.matches('.res-chip:nth-child(2)[aria-pressed="true"]')), true, 'chip focused');
+    await page.focus('#next'); await page.keyboard.press('Enter'); await page.waitForTimeout(50);
+    eq(await page.textContent('#pageInfo'), 'Page 2 of 2', 'page');
+    eq(await active(page), 'next', 'after Next on the last page');
+    await page.keyboard.press('Enter');
+    eq(await page.textContent('#pageInfo'), 'Page 2 of 2', 'Next does nothing there');
+    await page.__ctx.close();
+  });
+
+  test('azure-logs: the language switch updates ?lang= when it is there', async () => {
+    const page = await open('/azure-logs/index.html?lang=en&x=1#h');
+    await page.click('#langToggle');
+    eq(page.url(), base + '/azure-logs/index.html?lang=fa&x=1#h', 'URL');
+    await page.reload();
+    eq(await page.getAttribute('html', 'lang'), 'fa', 'language after a reload');
+    await page.goto(base + '/azure-logs/index.html');
+    await page.click('#langToggle');
+    eq(page.url(), base + '/azure-logs/index.html', 'no parameter added');
+    await page.__ctx.close();
+  });
+
+  test('azure-logs: an embedded tool reports tools:dirty to its parent', async () => {
+    const page = await open('/index.html', { before: p => mockAzure(p) });
+    await page.evaluate(() => {
+      window.__dirty = [];
+      addEventListener('message', e => { if (e.data?.type === 'tools:dirty') window.__dirty.push(e.data.dirty); });
+      const f = document.createElement('iframe');
+      f.src = 'azure-logs/index.html?lang=en';
+      f.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:99';
+      document.body.append(f);
+    });
+    const frame = page.frameLocator('iframe[src^="azure-logs"]');
+    await frame.locator('#account').fill(ACCOUNT);
+    await frame.locator('#sas').fill(SAS);
+    await frame.locator('#connect').click();
+    await frame.locator('#list').click();
+    await frame.locator('#loadAll').click();
+    await frame.locator('#records li').first().waitFor({ timeout: 5000 });
+    eq(await page.evaluate(() => JSON.stringify(window.__dirty)), '[true]', 'after connecting and loading');
+    await frame.locator('#disconnect').click();
+    await page.waitForTimeout(100);
+    eq(await page.evaluate(() => JSON.stringify(window.__dirty)), '[true,false]', 'after disconnecting');
+    await page.__ctx.close();
+  });
+
+  test('azure-logs on a phone: help closed, connect form on the first screen, 16px fields', async () => {
+    for (const lang of ['fa', 'en']) {
+      const page = await azure({ width: 390, lang });
+      eq(await page.$eval('#help', d => d.open), false, 'help open');
+      const box = await page.locator('#connect').boundingBox();
+      assert(box.y + box.height < 844, 'Connect at ' + box.y + 'px');
+      const small = await page.$$eval('input, select', els => els.filter(e => parseFloat(getComputedStyle(e).fontSize) < 16).map(e => e.id).join());
+      eq(small, '', 'fields under 16px');
+      await page.__ctx.close();
+    }
+  });
+
+  test('azure-logs: no horizontal scroll with 200% text or at 320px', async () => {
+    for (const lang of ['fa', 'en']) for (const [width, zoom] of [[390, 200], [320, 200], [1280, 200], [320, 100]]) {
+      // A long state text ("120 records, 1 unreadable line") is what pushed the row out.
+      const bodies = { [BLOBS[0]]: Array(120).fill(rec(RES_A, '2026-11-02T09:00:00Z', 'Cat', 'op', 'Info')).join('\n') + '\nbad' };
+      const page = await azure({ width, lang, marker: 'M', bodies });
+      await page.addStyleTag({ content: 'html { font-size: ' + zoom + '% }' });
+      await page.evaluate(() => { document.getElementById('help').open = true; });
+      await azConnect(page); await azList(page); await azLoad(page);
+      await noHScroll(page).catch(e => { throw new Error(lang + ' ' + width + 'px ' + zoom + '%: ' + e.message); });
+      await page.__ctx.close();
+    }
+  });
+
+  test('azure-logs: singular counts, and blob rows in columns', async () => {
+    const page = await azure({ lang: 'fa', bodies: { [BLOBS[0]]: rec(RES_A, '2026-11-02T09:00:00Z', 'C', 'o', 'l') + '\nbad', short: Array(1500).fill('{"a":1}').join('\n') } });
+    await azConnect(page); await azList(page); await azLoad(page);
+    for (const cls of ['name', 'meta', 'state']) {
+      const xs = await page.$$eval('#blobs .' + cls, els => [...new Set(els.map(e => Math.round(e.getBoundingClientRect().right)))]);
+      eq(xs.length, 1, 'start edges of ' + cls + ': ' + xs.join(', '));
+    }
+    await page.click('#langToggle');
+    assert(/(^|\D)1 record · 1 unreadable line(?!s)/.test(await page.textContent('#blobs li')), 'row: ' + await page.textContent('#blobs li'));
+    await page.fill('#prefix', 'short');
+    await azList(page);
+    eq(await page.textContent('#blobCount'), '1 blob listed', 'blob count');
     await page.__ctx.close();
   });
 
@@ -811,6 +1352,261 @@ async function mockCdn(page) {
     await page.click('#langToggle');
     await frame.waitForFunction(() => document.documentElement.lang === 'fa');
     await page.__ctx.close();
+  });
+
+  // ---------- root workspace ----------
+  const contrast = (a, b) => {
+    const lum = c => c.map(v => v / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+      .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+    return (x + 0.05) / (y + 0.05);
+  };
+  const activeEl = page => page.evaluate(() => document.activeElement.id || document.activeElement.tagName);
+  async function workspace(tools, opts = {}) {
+    const page = await open('/index.html' + (opts.query || ''), { init: "try { localStorage.getItem('tools:lang') || localStorage.setItem('tools:lang', '" + (opts.lang || 'en') + "') } catch (e) {}", ...opts });
+    for (const key of tools) {
+      await page.click('#tab-home');
+      await page.click('.card[data-tool="' + key + '"]');
+    }
+    return page;
+  }
+  const toolFrame = async (page, n) => (await (await page.waitForSelector('#panel-t' + n + ' iframe, iframe#panel-t' + n, { state: 'attached' })).contentFrame());
+
+  for (const tool of ['', 'pwd-gen/']) {
+    for (const scheme of ['light', 'dark']) {
+      test((tool || 'root') + ' ' + scheme + ': focus ring and control borders reach 3:1', async () => {
+        const page = await open('/' + tool + 'index.html?lang=en', { scheme });
+        const c = await page.evaluate(() => {
+          // Drawn on a canvas, so an alpha colour is seen as it lands on the background.
+          const get = n => getComputedStyle(document.documentElement).getPropertyValue('--' + n).trim();
+          const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d');
+          const px = (...names) => {
+            for (const n of names) { if (!get(n)) return null; ctx.fillStyle = get(n); ctx.fillRect(0, 0, 1, 1); }
+            return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+          };
+          return ['bg', 'surface'].map(b => ({ b, base: px(b), focus: px(b, 'focus'), border: px(b, 'control-border') }));
+        });
+        eq(c.length, 2, 'backgrounds measured');
+        for (const x of c) {
+          assert(contrast(x.focus, x.base) >= 3, '--focus on --' + x.b + ' is ' + contrast(x.focus, x.base).toFixed(2));
+          assert(x.border, '--control-border is missing');
+          assert(contrast(x.border, x.base) >= 3, '--control-border on --' + x.b + ' is ' + contrast(x.border, x.base).toFixed(2));
+        }
+        await page.__ctx.close();
+      });
+    }
+  }
+
+  test('root and pwd-gen: the language switch updates ?lang=, so a reload keeps it', async () => {
+    for (const url of ['/index.html', '/pwd-gen/index.html']) {
+      const page = await open(url + '?lang=fa&x=1');
+      eq(await page.getAttribute('html', 'lang'), 'fa', url + ' language from ?lang=');
+      await page.click('#langToggle');
+      eq(new URL(page.url()).search, '?lang=en&x=1', url + ' address after the switch');
+      await page.reload();
+      eq(await page.getAttribute('html', 'lang'), 'en', url + ' language after a reload');
+      await page.goto(base + url);
+      await page.click('#langToggle');
+      eq(new URL(page.url()).search, '', url + ' no parameter added');
+      await page.__ctx.close();
+    }
+  });
+
+  test('root: a tab still loading gets a language switch made meanwhile', async () => {
+    let release;
+    const gate = new Promise(r => { release = r; });
+    const page = await open('/index.html?lang=en', { before: p => p.route('**/pwd-gen/index.html*', async r => { await gate; await r.continue(); }) });
+    await page.click('.card[data-tool="pwd-gen"]');
+    await page.click('#langToggle');
+    release();
+    const frame = await toolFrame(page, 1);
+    await frame.waitForSelector('#output', { state: 'attached' });
+    await frame.waitForFunction(() => document.documentElement.lang === 'fa', null, { timeout: 3000 });
+    await page.__ctx.close();
+  });
+
+  test('root tabs: roles, one Tab stop, tablist holds only tabs', async () => {
+    const page = await workspace(['pwd-gen', 'azure-logs']);
+    const r = await page.evaluate(() => {
+      const list = document.querySelector('[role=tablist]');
+      const tabs = [...document.querySelectorAll('[role=tab]')];
+      return {
+        name: list.getAttribute('aria-label'),
+        foreign: [...list.querySelectorAll('*')].filter(e => !e.closest('[role=tab], [aria-hidden=true]') && e.getAttribute('role') !== 'presentation').length,
+        focusable: [...list.querySelectorAll('button, a, [tabindex]')].filter(e => e.getAttribute('role') !== 'tab').length,
+        stops: tabs.filter(t => t.tabIndex === 0).map(t => t.id),
+        selected: tabs.filter(t => t.getAttribute('aria-selected') === 'true').map(t => t.id),
+        panels: tabs.every(t => { const p = document.getElementById(t.getAttribute('aria-controls')); return p.getAttribute('role') === 'tabpanel' && p.getAttribute('aria-labelledby') === t.id; }),
+        orientation: list.getAttribute('aria-orientation'),
+      };
+    });
+    eq(JSON.stringify(r), JSON.stringify({ name: 'Tabs', foreign: 0, focusable: 0, stops: ['tab-t2'], selected: ['tab-t2'], panels: true, orientation: 'horizontal' }), 'tabs pattern');
+    await page.click('#layoutToggle');
+    eq(await page.getAttribute('[role=tablist]', 'aria-orientation'), 'vertical', 'orientation when vertical');
+    await page.__ctx.close();
+  });
+
+  test('root tabs: arrows (mirrored in Persian, up/down when vertical), Home, End', async () => {
+    for (const l of ['en', 'fa']) {
+      const page = await workspace(['pwd-gen', 'azure-logs'], { lang: l });
+      const [next, prev] = l === 'fa' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowRight', 'ArrowLeft'];
+      const walk = async steps => {
+        for (const [key, want] of steps) {
+          await page.keyboard.press(key);
+          eq(await activeEl(page), want, l + ' focus after ' + key);
+          eq(await page.getAttribute('#' + want, 'aria-selected'), 'true', l + ' selected after ' + key);
+          eq(await page.isVisible('#' + want.replace('tab-', 'panel-')), true, l + ' panel shown after ' + key);
+        }
+      };
+      await page.focus('#tab-t2');
+      await walk([['Home', 'tab-home'], [next, 'tab-t1'], [next, 'tab-t2'], [next, 'tab-home'], [prev, 'tab-t2'], [prev, 'tab-t1'], ['End', 'tab-t2']]);
+      await page.click('#layoutToggle');
+      await page.focus('#tab-t2');
+      await walk([['ArrowUp', 'tab-t1'], ['ArrowDown', 'tab-t2'], [next, 'tab-t2'], ['Home', 'tab-home']]);
+      await page.__ctx.close();
+    }
+  });
+
+  test('root tabs: opening and closing keep focus on a tab', async () => {
+    const page = await workspace(['pwd-gen', 'azure-logs']);
+    await page.click('#tab-home');
+    await page.focus('.card[data-tool="pwd-gen"]');
+    await page.keyboard.press('Enter');
+    eq(await activeEl(page), 'tab-t3', 'focus after opening from a card');
+    await page.keyboard.press('Delete');
+    eq(await page.locator('.tab').count(), 3, 'tabs after Delete');
+    eq(await activeEl(page), 'tab-t2', 'focus after Delete');
+    await page.keyboard.press('Tab');
+    eq(await activeEl(page), 'closeCurrent', 'close button follows the tabs');
+    eq(await page.getAttribute('#closeCurrent', 'aria-label'), 'Close tab Azure logs', 'close button names the tab');
+    await page.keyboard.press('Enter');
+    eq(await activeEl(page), 'tab-t1', 'focus after the close button');
+    await page.click('.card[data-tool="pwd-gen"]', { trial: true, timeout: 300 }).then(() => { throw new Error('home panel visible'); }, () => {});
+    await page.click('#tab-home');
+    await page.click('.tab[data-id="t1"] .tab-close');
+    eq(await activeEl(page), 'tab-home', 'focus after closing another tab with the mouse');
+    await page.keyboard.press('Delete');
+    eq(await page.locator('.tab').count(), 1, 'home tab cannot be closed');
+    await page.__ctx.close();
+  });
+
+  test('root: a dirty tab asks before closing and before leaving, a clean one does not', async () => {
+    const page = await workspace(['pwd-gen', 'azure-logs']);
+    const dialogs = [];
+    let accept = false;
+    page.on('dialog', d => { dialogs.push(d.type() + ': ' + d.message()); accept ? d.accept() : d.dismiss(); });
+    const send = async (n, dirty) => {
+      await (await toolFrame(page, n)).evaluate(d => parent.postMessage({ type: 'tools:dirty', dirty: d }, location.origin), dirty);
+      await page.waitForTimeout(100);
+    };
+    // Not from one of the tabs: ignored.
+    await page.evaluate(() => window.postMessage({ type: 'tools:dirty', dirty: true }, location.origin));
+    await page.waitForTimeout(100);
+    await page.reload();
+    eq(dialogs.length, 0, 'dialogs for a clean workspace: ' + dialogs.join(' | '));
+
+    for (const key of ['pwd-gen', 'azure-logs']) { await page.click('#tab-home'); await page.click('.card[data-tool="' + key + '"]'); }
+    await send(1, true);
+    await page.click('.tab[data-id="t1"] .tab-close');
+    eq(dialogs.length, 1, 'asked before closing');
+    assert(/^confirm: Close the tab .*Password generator/.test(dialogs[0]), 'question: ' + dialogs[0]);
+    eq(await page.locator('.tab').count(), 3, 'tab kept after "Cancel"');
+    await page.close({ runBeforeUnload: true });
+    await page.waitForTimeout(300);
+    assert(!page.isClosed() && dialogs.length === 2 && dialogs[1].startsWith('beforeunload'), 'asked before leaving: ' + dialogs.join(' | '));
+    await page.click('.tab[data-id="t2"] .tab-close');
+    eq(dialogs.length, 2, 'clean tab closed without a question');
+    accept = true;
+    await page.click('.tab[data-id="t1"] .tab-close');
+    eq(await page.locator('.tab').count(), 1, 'tab closed after "OK"');
+    await page.reload();
+    eq(dialogs.length, 3, 'no question once the dirty tab is gone');
+
+    await page.click('.card[data-tool="pwd-gen"]');
+    await send(1, true);
+    await send(1, false);
+    await page.click('.tab[data-id="t1"] .tab-close');
+    eq(dialogs.length, 3, 'no question after dirty: false');
+    await page.__ctx.close();
+  });
+
+  test('root ignores tools:dirty from a tab that went to another origin', async () => {
+    const page = await open('/index.html?lang=en');
+    const other = base.replace('127.0.0.1', 'localhost');
+    await page.__ctx.unrouteAll();
+    await page.click('.card[data-tool="pwd-gen"]');
+    const dialogs = [];
+    page.on('dialog', d => { dialogs.push(d.message()); d.accept(); });
+    let frame = await toolFrame(page, 1);
+    await frame.goto(other + '/pwd-gen/index.html');
+    await frame.evaluate(() => parent.postMessage({ type: 'tools:dirty', dirty: true }, '*'));
+    await page.waitForTimeout(100);
+    await page.click('.tab[data-id="t1"] .tab-close');
+    eq(dialogs.length, 0, 'foreign page made the tab dirty');
+    // The same message from our own page does count, so the check above means something.
+    await page.click('.card[data-tool="pwd-gen"]');
+    frame = await toolFrame(page, 2);
+    await frame.waitForSelector('#output', { state: 'attached' });
+    await frame.evaluate(() => parent.postMessage({ type: 'tools:dirty', dirty: true }, '*'));
+    await page.waitForTimeout(100);
+    await page.click('.tab[data-id="t2"] .tab-close');
+    eq(dialogs.length, 1, 'own page made the tab dirty');
+    await page.__ctx.close();
+  });
+
+  for (const l of ['fa', 'en']) {
+    test('root ' + l + ' at 390px: top bar, home stays, a cue for hidden tabs, 44px targets', async () => {
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+      await context.route(u => !u.href.startsWith(base), r => r.abort());
+      await context.addInitScript(() => localStorage.setItem('tools:tab-layout', 'vertical'));
+      const page = await context.newPage();
+      await page.goto(base + '/index.html?lang=' + l);
+      for (const key of ['reader', 'pwd-gen', 'azure-logs', 'reader']) {
+        await page.click('#tab-home');
+        await page.click('.card[data-tool="' + key + '"]');
+      }
+      await page.waitForTimeout(100);
+      const r = await page.evaluate(() => {
+        const box = s => document.querySelector(s).getBoundingClientRect();
+        const home = box('#tab-home'), bar = box('.tabbar'), list = box('[role=tablist]'), panel = box('#panels');
+        return { homeIn: home.left >= 0 && home.right <= innerWidth, bar: bar.height, share: list.width / bar.width, panel: panel.width,
+          cue: getComputedStyle(document.getElementById('tabScroll') || document.body).maskImage,
+          small: [...document.querySelectorAll('.tabbar button, .tab-close')].filter(e => e.offsetParent && !e.matches('.close-current'))
+            .map(e => [e.id || e.className, e.getBoundingClientRect()]).filter(([, b]) => b.width < 44 || b.height < 44).map(([n]) => n) };
+      });
+      eq(r.panel, 390, 'width left for the tool');
+      assert(r.homeIn, 'home tab scrolled away');
+      assert(r.share > 0.75, 'tabs get ' + Math.round(r.share * 100) + '% of the bar');
+      assert(r.cue !== 'none', 'no cue for the tabs out of sight');
+      eq(r.small.join(), '', 'targets under 44px');
+      eq(await page.getAttribute('[role=tablist]', 'aria-orientation'), 'horizontal', 'orientation');
+      await context.close();
+    });
+  }
+
+  test('root at 200% text: the toggles stay inside the vertical bar', async () => {
+    for (const l of ['fa', 'en']) {
+      const page = await workspace(['pwd-gen'], { lang: l });
+      await page.click('#layoutToggle');
+      await page.addStyleTag({ content: 'html { font-size: 200% }' });
+      const over = await page.evaluate(() => {
+        const bar = document.querySelector('.tabbar').getBoundingClientRect();
+        return [...document.querySelectorAll('#langToggle, #layoutToggle')].filter(b => {
+          const r = b.getBoundingClientRect();
+          return r.left < bar.left || r.right > bar.right || b.scrollWidth > b.clientWidth;
+        }).map(b => b.id);
+      });
+      eq(over.join(), '', l + ' outside the bar');
+      await page.__ctx.close();
+    }
+  });
+
+  test('.assetsignore and .dockerignore are identical, drop dotfiles and keep _headers', async () => {
+    const [a, d] = ['.assetsignore', '.dockerignore'].map(f => fs.readFileSync(path.join(ROOT, f), 'utf8'));
+    eq(a, d, 'ignore files');
+    const lines = a.split('\n');
+    assert(lines.includes('.*'), 'dotfiles such as .claude/ are not ignored');
+    assert(!lines.includes('_headers'), 'Cloudflare needs _headers');
   });
 
   for (const { name, fn } of tests) {

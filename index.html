@@ -17,7 +17,8 @@
     --muted: #6b6b70;
     --border: #e2e0da;
     --accent: #2f6f5e;
-    --focus: #2f6f5e55;
+    --focus: #2f6f5e;
+    --control-border: #85857f;
     --radius: 14px;
   }
   @media (prefers-color-scheme: dark) {
@@ -28,7 +29,8 @@
       --muted: #9a9aa2;
       --border: #333338;
       --accent: #6cc4a8;
-      --focus: #6cc4a855;
+      --focus: #6cc4a8;
+      --control-border: #71717a;
     }
   }
   * { box-sizing: border-box; }
@@ -41,13 +43,14 @@
     overflow-wrap: anywhere;
   }
   button { font: inherit; color: inherit; }
-  button:focus-visible, a:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+  button:focus-visible, a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 
   /* Workspace: a tab bar and one panel per tab. Horizontal puts the bar on
      top; vertical puts it at the start side (the right, in RTL). */
   .app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
   .app.vertical { flex-direction: row; }
   .tabbar {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -56,21 +59,46 @@
     border-bottom: 1px solid var(--border);
     min-width: 0;
   }
+  /* rem, capped: at 200% text a fixed width let the toggles spill out. */
   .vertical .tabbar {
     flex-direction: column;
     align-items: stretch;
-    width: 220px;
+    width: 14rem;
+    max-width: 40vw;
     flex: 0 0 auto;
     border-bottom: 0;
     border-inline-end: 1px solid var(--border);
   }
-  .tabs { display: flex; gap: 6px; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
-  .vertical .tabs { flex-direction: column; overflow-x: hidden; overflow-y: auto; }
+  /* The home tab sits outside the scrolling part, so the tool list is always
+     one tap away however many tabs are open. */
+  .tabs { display: flex; gap: 6px; flex: 1 1 auto; min-width: 0; min-height: 0; }
+  .vertical .tabs { flex-direction: column; }
+  .tab-scroll {
+    --to: to right;
+    --fade-start: 0px;
+    --fade-end: 0px;
+    display: flex;
+    gap: 6px;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scroll-padding: 28px;
+  }
+  [dir="rtl"] .tab-scroll { --to: to left; }
+  .vertical .tab-scroll { --to: to bottom; flex-direction: column; overflow-x: hidden; overflow-y: auto; }
+  /* Tabs fade out at an edge that has more of them behind it. */
+  .tab-scroll.more-start { --fade-start: 28px; }
+  .tab-scroll.more-end { --fade-end: 28px; }
+  .tab-scroll.more-start, .tab-scroll.more-end {
+    mask-image: linear-gradient(var(--to), transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+  }
   .tab {
     display: flex;
     align-items: center;
     flex: 0 0 auto;
-    max-width: 220px;
+    max-width: 14rem;
     border: 1px solid var(--border);
     border-radius: 10px;
     background: var(--bg);
@@ -83,6 +111,7 @@
     min-height: 36px;
     padding: 4px 12px;
     border: 0;
+    border-radius: 9px;
     background: none;
     text-align: start;
     white-space: nowrap;
@@ -91,21 +120,25 @@
     cursor: pointer;
     font-size: .95rem;
   }
+  /* Drawn inside the tab: the scrolling list clips anything outside it. */
+  .tab-select:focus-visible { outline-offset: -3px; }
   .tab-close {
+    display: grid;
+    place-items: center;
     flex: 0 0 auto;
     width: 32px;
     height: 32px;
     margin-inline-end: 2px;
-    border: 0;
     border-radius: 8px;
-    background: none;
     color: var(--muted);
     font-size: 1.1rem;
+    font-weight: 400;
     line-height: 1;
     cursor: pointer;
+    user-select: none;
   }
   .tab-close:hover { color: var(--text); background: var(--bg); }
-  .layout-toggle {
+  .bar-button {
     flex: 0 0 auto;
     min-height: 36px;
     padding: 4px 12px;
@@ -115,23 +148,41 @@
     color: var(--muted);
     font-size: .9rem;
     cursor: pointer;
+  }
+  .bar-button:hover { border-color: var(--accent); color: var(--text); }
+  /* The keyboard and screen-reader way to close the current tab: the × in a
+     tab cannot be a button, since a tablist may hold only tabs. */
+  .close-current:not(:focus) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
     white-space: nowrap;
   }
-  .layout-toggle .short { display: none; }
-  @media (max-width: 600px) { .layout-toggle .short { display: inline; } }
-  .layout-toggle:hover { border-color: var(--accent); color: var(--text); }
   .panels { position: relative; flex: 1 1 auto; min-width: 0; min-height: 0; }
   /* Hidden panels stay in the DOM, so each tab keeps its text and scroll. */
   .panel { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--bg); }
   .panel[hidden] { display: none; }
+  .panel iframe { display: block; width: 100%; height: 100%; border: 0; }
   .home { overflow-y: auto; }
 
-  @media (max-width: 600px) {
-    .tabbar { padding: 6px 8px; }
-    .vertical .tabbar { width: 120px; }
-    .layout-toggle .long { display: none; }
-    .tab-select { padding: 4px 8px; font-size: .85rem; }
-    .tab-close { width: 28px; height: 28px; }
+  /* Same query as `narrow` in the script. */
+  @media (max-width: 37.5em) {
+    .tabbar { padding: 6px 8px; gap: 6px; }
+    .tab-select { padding: 4px 10px; font-size: .9rem; }
+    .bar-button { min-width: 36px; padding: 4px 8px; }
+  }
+  @media (pointer: coarse) {
+    .tab-select, .bar-button { min-height: 44px; }
+    .bar-button { min-width: 44px; }
+    .tab-close { width: 44px; height: 44px; margin-inline-end: 0; }
+  }
+  @media (forced-colors: active) {
+    .tab.active { border-color: Highlight; }
   }
 
   /* Home tab: the list of tools. */
@@ -159,15 +210,17 @@
 </head>
 <body>
 <div class="app" id="app">
-  <nav class="tabbar" data-i18n-aria="tabs" aria-label="تب‌ها">
-    <div class="tabs" id="tabs" role="tablist">
-      <div class="tab active" data-id="home">
+  <header class="tabbar">
+    <div class="tabs" id="tabs" role="tablist" aria-orientation="horizontal" data-i18n-aria="tabs" aria-label="تب‌ها">
+      <div class="tab active" role="presentation" data-id="home">
         <button type="button" class="tab-select" role="tab" aria-selected="true" aria-controls="panel-home" id="tab-home" data-i18n="home">ابزارها</button>
       </div>
+      <div class="tab-scroll" id="tabScroll" role="presentation"></div>
     </div>
-    <button type="button" class="layout-toggle" id="langToggle"></button>
-    <button type="button" class="layout-toggle" id="layoutToggle"></button>
-  </nav>
+    <button type="button" class="bar-button close-current" id="closeCurrent" data-i18n="closeShort" hidden>بستن تب</button>
+    <button type="button" class="bar-button" id="langToggle"></button>
+    <button type="button" class="bar-button" id="layoutToggle"></button>
+  </header>
 
   <main class="panels" id="panels">
     <section class="panel home" id="panel-home" role="tabpanel" aria-labelledby="tab-home">
@@ -206,6 +259,8 @@
 <script>
   const app = document.getElementById('app');
   const tabsEl = document.getElementById('tabs');
+  const tabScroll = document.getElementById('tabScroll');
+  const closeCurrent = document.getElementById('closeCurrent');
   const panelsEl = document.getElementById('panels');
   const layoutToggle = document.getElementById('layoutToggle');
   const langToggle = document.getElementById('langToggle');
@@ -229,7 +284,9 @@
       vertical: 'عمودی',
       horizontal: 'افقی',
       layoutLong: n => 'چیدمان ' + n + ' تب‌ها',
+      closeShort: 'بستن تب',
       close: n => 'بستن تب ' + n,
+      confirmClose: n => 'تب «' + n + '» بسته شود؟ متن یا لاگ‌های داخل آن از بین می‌رود.',
     },
     en: {
       title: 'Tools',
@@ -247,16 +304,22 @@
       vertical: 'Vertical',
       horizontal: 'Horizontal',
       layoutLong: n => n + ' tabs',
+      closeShort: 'Close tab',
       close: n => 'Close tab ' + n,
+      confirmClose: n => 'Close the tab “' + n + '”? The text or logs in it will be lost.',
     },
   };
   const LANG_KEY = 'tools:lang';
-  let lang = 'en';
-  try {
-    const saved = localStorage.getItem(LANG_KEY);
-    lang = saved === 'fa' || saved === 'en' ? saved : null;
-  } catch (e) { lang = null; }
-  if (!lang) lang = (navigator.languages || [navigator.language]).some(l => /^fa(-|$)/i.test(l)) ? 'fa' : 'en';
+  function initialLang() {
+    const asked = new URLSearchParams(location.search).get('lang');
+    if (asked === 'fa' || asked === 'en') return asked;
+    try {
+      const saved = localStorage.getItem(LANG_KEY);
+      if (saved === 'fa' || saved === 'en') return saved;
+    } catch (e) {}
+    return (navigator.languages || [navigator.language]).some(l => /^fa(-|$)/i.test(l)) ? 'fa' : 'en';
+  }
+  let lang = initialLang();
   const t = key => STRINGS[lang][key];
   // file:// pages have no origin to name, so only there the message goes to '*'.
   const frameOrigin = location.protocol === 'file:' ? '*' : location.origin;
@@ -265,30 +328,45 @@
   // only inside each tab, so a restored tab would come back empty.
   const LAYOUT_KEY = 'tools:tab-layout';
   let layout = 'horizontal';
+  // A side bar leaves a phone too little room for the tool, so narrow windows
+  // always get the top bar; the saved choice waits for a wider one.
+  const narrow = matchMedia('(max-width: 37.5em)');
+  const isVertical = () => layout === 'vertical' && !narrow.matches;
   try { if (localStorage.getItem(LAYOUT_KEY) === 'vertical') layout = 'vertical'; } catch (e) {}
   function applyLayout() {
-    app.classList.toggle('vertical', layout === 'vertical');
-    const next = t(layout === 'vertical' ? 'horizontal' : 'vertical');
-    // The full label takes half the bar at phone width; there only the word shows.
-    layoutToggle.replaceChildren();
-    const long = document.createElement('span');
-    long.className = 'long';
-    long.textContent = t('layoutLong')(next);
-    const short = document.createElement('span');
-    short.className = 'short';
-    short.textContent = next;
-    layoutToggle.append(long, short);
-    layoutToggle.title = long.textContent;
-    layoutToggle.setAttribute('aria-label', long.textContent);
+    app.classList.toggle('vertical', isVertical());
+    tabsEl.setAttribute('aria-orientation', isVertical() ? 'vertical' : 'horizontal');
+    layoutToggle.hidden = narrow.matches;
+    layoutToggle.textContent = t('layoutLong')(t(layout === 'vertical' ? 'horizontal' : 'vertical'));
+    const other = lang === 'fa' ? 'English' : 'فارسی';
+    const short = lang === 'fa' ? 'EN' : 'فا';
+    langToggle.textContent = narrow.matches ? short : other;
+    // The name keeps the visible text, so voice control finds the button by it.
+    langToggle.setAttribute('aria-label', narrow.matches ? short + ' ' + other : other);
+    langToggle.lang = lang === 'fa' ? 'en' : 'fa';
+    updateFades();
   }
+  narrow.addEventListener('change', applyLayout);
+
+  // Marks the edges that hide more tabs. scrollLeft is negative in RTL.
+  function updateFades() {
+    const pos = Math.abs(isVertical() ? tabScroll.scrollTop : tabScroll.scrollLeft);
+    const max = isVertical() ? tabScroll.scrollHeight - tabScroll.clientHeight : tabScroll.scrollWidth - tabScroll.clientWidth;
+    tabScroll.classList.toggle('more-start', pos > 1);
+    tabScroll.classList.toggle('more-end', pos < max - 1);
+  }
+  tabScroll.addEventListener('scroll', updateFades, { passive: true });
+  new ResizeObserver(updateFades).observe(tabScroll);
+
   layoutToggle.addEventListener('click', () => {
     layout = layout === 'vertical' ? 'horizontal' : 'vertical';
     applyLayout();
     try { localStorage.setItem(LAYOUT_KEY, layout); } catch (e) {}
   });
 
-  const tabs = new Map(); // id -> { tab, panel, tool, count, title }
+  const tabs = new Map(); // id -> { tab, panel, frame, tool, count, title, dirty }
   tabs.set('home', { tab: tabsEl.querySelector('[data-id="home"]'), panel: document.getElementById('panel-home') });
+  let activeId = 'home';
   let seq = 0;
   const opened = {}; // tool -> how many tabs of it were opened, for "خواننده ۲"
 
@@ -303,8 +381,13 @@
     const btn = entry.tab.querySelector('.tab-select');
     btn.textContent = labelOf(entry);
     btn.title = btn.textContent;
-    entry.panel.title = btn.textContent;
-    entry.tab.querySelector('.tab-close').setAttribute('aria-label', t('close')(btn.textContent));
+    entry.frame.title = btn.textContent;
+    entry.tab.querySelector('.tab-close').title = t('close')(btn.textContent);
+    if (tabs.get(activeId) === entry) closeCurrent.setAttribute('aria-label', t('close')(btn.textContent));
+    updateFades();
+  }
+  function sendLang(entry) {
+    entry.frame.contentWindow?.postMessage({ type: 'tools:lang', lang }, frameOrigin);
   }
 
   function applyLang() {
@@ -314,45 +397,62 @@
     document.title = t('title');
     for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
     for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
-    langToggle.textContent = lang === 'fa' ? 'English' : 'فارسی';
-    langToggle.lang = lang === 'fa' ? 'en' : 'fa';
     applyLayout();
     for (const [id, entry] of tabs) {
       if (id === 'home') continue;
       refreshLabel(entry);
-      entry.panel.contentWindow?.postMessage({ type: 'tools:lang', lang }, frameOrigin);
+      sendLang(entry);
     }
   }
   langToggle.addEventListener('click', () => {
     lang = lang === 'fa' ? 'en' : 'fa';
     try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
+    // Otherwise the old ?lang= would beat this choice after a reload (#37).
+    const url = new URL(location.href);
+    if (url.searchParams.has('lang')) {
+      url.searchParams.set('lang', lang);
+      try { history.replaceState(history.state, '', url); } catch (e) {}
+    }
     applyLang();
   });
 
-  function activate(id) {
+  // ARIA tabs pattern: only the selected tab is a Tab stop, the arrow keys
+  // move between tabs, and moving to a tab selects it.
+  function activate(id, focus) {
+    activeId = id;
     for (const [key, entry] of tabs) {
       const on = key === id;
+      const btn = entry.tab.querySelector('.tab-select');
       entry.tab.classList.toggle('active', on);
-      entry.tab.querySelector('.tab-select').setAttribute('aria-selected', on);
+      btn.setAttribute('aria-selected', on);
+      btn.tabIndex = on ? 0 : -1;
       entry.panel.hidden = !on;
     }
-    tabs.get(id).tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const { tab } = tabs.get(id);
+    const btn = tab.querySelector('.tab-select');
+    closeCurrent.hidden = id === 'home';
+    closeCurrent.setAttribute('aria-label', t('close')(btn.textContent));
+    if (focus) btn.focus({ preventScroll: true });
+    tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
   function openTool(href, tool) {
     const id = 't' + (++seq);
     opened[tool] = (opened[tool] || 0) + 1;
 
-    const panel = document.createElement('iframe');
+    const panel = document.createElement('div');
     panel.className = 'panel';
     panel.id = 'panel-' + id;
-    // The tool may not share this page's storage (file://), so it is told the language.
-    panel.src = href + '?lang=' + lang;
     panel.setAttribute('role', 'tabpanel');
     panel.setAttribute('aria-labelledby', 'tab-' + id);
+    const frame = document.createElement('iframe');
+    // The tool may not share this page's storage (file://), so it is told the language.
+    frame.src = href + '?lang=' + lang;
+    panel.append(frame);
 
     const tab = document.createElement('div');
     tab.className = 'tab';
+    tab.setAttribute('role', 'presentation');
     tab.dataset.id = id;
     const select = document.createElement('button');
     select.type = 'button';
@@ -360,28 +460,43 @@
     select.id = 'tab-' + id;
     select.setAttribute('role', 'tab');
     select.setAttribute('aria-controls', panel.id);
-    const close = document.createElement('button');
-    close.type = 'button';
+    select.setAttribute('aria-keyshortcuts', 'Delete');
+    const close = document.createElement('span');
+    close.setAttribute('aria-hidden', 'true'); // for the pointer; see .close-current
     close.className = 'tab-close';
     close.textContent = '×';
     tab.append(select, close);
 
-    const entry = { tab, panel, tool, count: opened[tool], title: '' };
+    const entry = { tab, panel, frame, tool, count: opened[tool], title: '', dirty: false };
+    // A language switch made while the tool was loading found nobody listening (#37).
+    frame.addEventListener('load', () => sendLang(entry));
     tabs.set(id, entry);
     refreshLabel(entry);
-    tabsEl.append(tab);
+    tabScroll.append(tab);
     panelsEl.append(panel);
-    activate(id);
+    // Focus follows, since the card that had it is now hidden.
+    activate(id, true);
   }
 
   function closeTab(id) {
     const ids = [...tabs.keys()];
     const entry = tabs.get(id);
-    const wasActive = entry.tab.classList.contains('active');
+    if (id === 'home' || !entry) return;
+    if (entry.dirty && !confirm(t('confirmClose')(labelOf(entry)))) return;
     entry.tab.remove();
     entry.panel.remove();
     tabs.delete(id);
-    if (wasActive) activate(ids[ids.indexOf(id) - 1] || 'home');
+    guardUnload();
+    if (id === activeId) activate(ids[ids.indexOf(id) - 1] || 'home', true);
+    updateFades();
+  }
+
+  // Leaving the page asks first while any tab holds text or logs. The listener
+  // exists only then: a permanent one keeps browsers from caching the page.
+  function warnUnload(e) { e.preventDefault(); e.returnValue = ''; }
+  function guardUnload() {
+    const dirty = [...tabs.values()].some(entry => entry.dirty);
+    window[dirty ? 'addEventListener' : 'removeEventListener']('beforeunload', warnUnload);
   }
 
   // One handler for every tab, the home tab included: per-tab listeners left
@@ -391,6 +506,25 @@
     if (!tab) return;
     if (e.target.closest('.tab-close')) closeTab(tab.dataset.id);
     else if (e.target.closest('.tab-select')) activate(tab.dataset.id);
+  });
+  // Pressing the × must not take focus away from what the user is working in.
+  tabsEl.addEventListener('mousedown', e => { if (e.target.closest('.tab-close')) e.preventDefault(); });
+  closeCurrent.addEventListener('click', () => closeTab(activeId));
+
+  tabsEl.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || !e.target.closest('.tab-select')) return;
+    const ids = [...tabs.keys()];
+    const at = ids.indexOf(activeId);
+    const rtl = document.documentElement.dir === 'rtl';
+    const next = isVertical() ? 'ArrowDown' : rtl ? 'ArrowLeft' : 'ArrowRight';
+    const prev = isVertical() ? 'ArrowUp' : rtl ? 'ArrowRight' : 'ArrowLeft';
+    if (e.key === next) activate(ids[(at + 1) % ids.length], true);
+    else if (e.key === prev) activate(ids[(at - 1 + ids.length) % ids.length], true);
+    else if (e.key === 'Home') activate(ids[0], true);
+    else if (e.key === 'End') activate(ids[ids.length - 1], true);
+    else if (e.key === 'Delete') closeTab(activeId);
+    else return;
+    e.preventDefault();
   });
 
   // A plain click opens the tool in a tab here; Ctrl, Shift, Cmd or a middle
@@ -403,22 +537,27 @@
     });
   }
 
-  // A tool may name its tab, e.g. after the first words of its text:
-  // parent.postMessage({ type: 'tools:title', title }). Only our own frames
-  // count; an empty title restores the tool's name.
+  // Messages from the tools, taken only from our own frames:
+  // { type: 'tools:title', title } names the tab, e.g. after the first words of
+  // its text (empty restores the tool's name); { type: 'tools:dirty', dirty }
+  // says whether closing the tab would lose something.
   window.addEventListener('message', e => {
-    if (!e.data || e.data.type !== 'tools:title') return;
+    if (!e.data) return;
     // A tab whose frame navigated to a foreign page (a link in the reader)
-    // must not rename the tab (#24); file:// pages have no origin to compare.
+    // must not drive the tab (#24); file:// pages have no origin to compare.
     if (e.origin !== location.origin && location.protocol !== 'file:') return;
-    for (const entry of tabs.values()) {
-      if (entry.panel.contentWindow && entry.panel.contentWindow === e.source) {
-        entry.title = String(e.data.title || '').trim().slice(0, 60);
-        refreshLabel(entry);
-      }
+    const entry = [...tabs.values()].find(x => x.frame && x.frame.contentWindow === e.source);
+    if (!entry) return;
+    if (e.data.type === 'tools:title') {
+      entry.title = String(e.data.title || '').trim().slice(0, 60);
+      refreshLabel(entry);
+    } else if (e.data.type === 'tools:dirty') {
+      entry.dirty = e.data.dirty === true;
+      guardUnload();
     }
   });
 
+  activate('home');
   applyLang();
 </script>
 </body>
