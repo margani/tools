@@ -99,6 +99,10 @@ async function mockCdn(page) {
 }
 
 (async () => {
+  // Fail up front: a missing library inside a route handler would kill the run without a summary.
+  const reader = fs.readFileSync(path.join(ROOT, 'reader/index.html'), 'utf8');
+  try { for (const m of reader.matchAll(/<script[^>]* src="(https:\/\/cdn\.jsdelivr\.net\/[^"]+)"/g)) libFile(m[1]); }
+  catch (e) { console.error(e.message); process.exit(2); }
   const server = await serve();
   const base = 'http://127.0.0.1:' + server.address().port;
   const browser = await chromium.launch();
@@ -199,6 +203,105 @@ async function mockCdn(page) {
     assert(!stored.includes(pw), 'password found in localStorage');
     assert(stored.includes('pwd-gen:options'), 'options not stored');
     eq(await page.getAttribute('#strength', 'data-level'), 'weak', '12 digits is weak');
+    await page.__ctx.close();
+  });
+
+  test('pwd-gen length box: 1e2 is 100, limits and empty still handled', async () => {
+    const page = await open('/pwd-gen/index.html?lang=en');
+    for (const [typed, want] of [['1e2', 100], ['12', 12], ['1', 4], ['999', 128], ['', 20]]) {
+      await page.fill('#lengthNum', '');
+      await page.locator('#lengthNum').pressSequentially(typed);
+      await page.press('#lengthNum', 'Tab');
+      eq((await page.inputValue('#output')).length, want, 'length for "' + typed + '"');
+      eq(await page.inputValue('#lengthNum'), String(want), 'box after "' + typed + '"');
+    }
+    await page.__ctx.close();
+  });
+
+  test('pwd-gen entropy counts the at-least-one-of-each rule', async () => {
+    const page = await open('/pwd-gen/index.html?lang=en');
+    const r = await page.evaluate(() => {
+      const g = window.pwdGen;
+      const all = { lower: true, upper: true, digits: true, symbols: true, eachSet: true };
+      return { four: g.entropyBits({ ...all, length: 4 }), long: g.entropyBits({ ...all, length: 128 }),
+        three: g.entropyBits({ length: 3, lower: true, digits: true, eachSet: true }),
+        one: g.entropyBits({ length: 10, digits: true, eachSet: true }) };
+    });
+    // Length 4 is one of each set in any of 4! orders.
+    assert(Math.abs(r.four - Math.log2(24 * 26 * 26 * 10 * 28)) < 1e-9, 'length 4: ' + r.four);
+    // Length 3 from two sets, by going through every outcome of the generator.
+    const seen = new Map();
+    let total = 0;
+    for (let a = 0; a < 26; a++) for (let b = 26; b < 36; b++) for (let c = 0; c < 36; c++) {
+      for (const w of [[a, b, c], [a, c, b], [b, a, c], [b, c, a], [c, a, b], [c, b, a]]) { seen.set(w.join(), (seen.get(w.join()) || 0) + 1); total++; }
+    }
+    const exact = [...seen.values()].reduce((h, n) => h - n / total * Math.log2(n / total), 0);
+    assert(Math.abs(r.three - exact) < 1e-9, 'length 3: ' + r.three + ', enumerated ' + exact);
+    assert(Math.abs(r.one - 10 * Math.log2(10)) < 1e-9, 'one set: ' + r.one);
+    assert(r.long < 128 * Math.log2(90) && r.long > 128 * Math.log2(90) - 1, 'length 128: ' + r.long);
+    await page.__ctx.close();
+  });
+
+  test('pwd-gen shell-safe option: the shell takes the password literally', async () => {
+    const page = await open('/pwd-gen/index.html?lang=en');
+    await page.check('#shellSafe');
+    const list = await page.evaluate(() => Array.from({ length: 300 }, () =>
+      window.pwdGen.generate({ length: 24, lower: true, upper: true, digits: true, symbols: true, eachSet: true, shellSafe: true })));
+    const out = require('child_process').execFileSync('sh', ['-c', 'printf "%s\\n" ' + list.join(' ')], { encoding: 'utf8' });
+    eq(out, list.join('\n') + '\n', 'passwords after the shell');
+    assert(list.every(p => /[^A-Za-z0-9]/.test(p)), 'a symbol in every password');
+    const symbols = (await page.inputValue('#output')).replace(/[A-Za-z0-9]/g, '');
+    assert(/^[%+,.\/:@_]+$/.test(symbols), 'symbols in the shown password: ' + symbols);
+    await page.reload();
+    eq(await page.isChecked('#shellSafe'), true, 'option remembered');
+    await page.uncheck('#symbols');
+    eq(await page.isDisabled('#shellSafe'), true, 'disabled without symbols');
+    await page.__ctx.close();
+  });
+
+  test('pwd-gen shows a long password whole at 390px, title above the intro', async () => {
+    for (const l of ['fa', 'en']) {
+      const page = await open('/pwd-gen/index.html?lang=' + l, { width: 390 });
+      await page.fill('#lengthNum', '128');
+      await page.dispatchEvent('#lengthNum', 'change');
+      const r = await page.evaluate(() => {
+        const o = document.getElementById('output');
+        const box = s => document.querySelector(s).getBoundingClientRect();
+        return { cutX: o.scrollWidth - o.clientWidth, cutY: o.scrollHeight - o.clientHeight, title: box('h1').bottom, links: box('.header-end').bottom };
+      });
+      assert(r.cutX <= 0 && r.cutY <= 0, l + ' password cut off: ' + JSON.stringify(r));
+      assert(r.links <= r.title + 8, l + ' links wrapped between the title and the intro: ' + JSON.stringify(r));
+      await page.__ctx.close();
+    }
+  });
+
+  test('pwd-gen copy failure stays, follows the language, and has no Ctrl+C on touch', async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    await context.route(u => !u.href.startsWith(base), r => r.abort());
+    await context.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: () => Promise.reject(new Error('no')) } }));
+    const page = await context.newPage();
+    await page.goto(base + '/pwd-gen/index.html?lang=en');
+    await page.click('#copy');
+    await page.waitForFunction(() => document.getElementById('status').textContent);
+    const msg = await page.textContent('#status');
+    assert(!/Ctrl/.test(msg), 'message on touch: ' + msg);
+    await page.waitForTimeout(3200);
+    eq(await page.textContent('#status'), msg, 'message after 3 s');
+    await page.click('#langToggle');
+    assert(/^[\u0600-\u06FF]/.test(await page.textContent('#status')), 'message in Persian after the switch');
+    await page.click('#regen');
+    eq(await page.textContent('#status'), '', 'message after a new password');
+    const small = await page.$$eval('button, input[type=range], input[type=number], .check', els => els
+      .filter(e => e.offsetParent && e.getBoundingClientRect().height < 44).map(e => e.id || e.className));
+    eq(small.join(), '', 'touch targets under 44px');
+    await context.close();
+  });
+
+  test('pwd-gen has main and no motion when reduced motion is asked for', async () => {
+    const page = await open('/pwd-gen/index.html?lang=en');
+    eq(await page.locator('main #output').count(), 1, 'password inside <main>');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    eq(await page.$eval('#meterFill', e => getComputedStyle(e).transitionDuration), '0s', 'meter transition');
     await page.__ctx.close();
   });
 
@@ -886,6 +989,261 @@ async function mockCdn(page) {
     await page.click('#langToggle');
     await frame.waitForFunction(() => document.documentElement.lang === 'fa');
     await page.__ctx.close();
+  });
+
+  // ---------- root workspace ----------
+  const contrast = (a, b) => {
+    const lum = c => c.map(v => v / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+      .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+    return (x + 0.05) / (y + 0.05);
+  };
+  const activeEl = page => page.evaluate(() => document.activeElement.id || document.activeElement.tagName);
+  async function workspace(tools, opts = {}) {
+    const page = await open('/index.html' + (opts.query || ''), { init: "try { localStorage.getItem('tools:lang') || localStorage.setItem('tools:lang', '" + (opts.lang || 'en') + "') } catch (e) {}", ...opts });
+    for (const key of tools) {
+      await page.click('#tab-home');
+      await page.click('.card[data-tool="' + key + '"]');
+    }
+    return page;
+  }
+  const toolFrame = async (page, n) => (await (await page.waitForSelector('#panel-t' + n + ' iframe, iframe#panel-t' + n, { state: 'attached' })).contentFrame());
+
+  for (const tool of ['', 'pwd-gen/']) {
+    for (const scheme of ['light', 'dark']) {
+      test((tool || 'root') + ' ' + scheme + ': focus ring and control borders reach 3:1', async () => {
+        const page = await open('/' + tool + 'index.html?lang=en', { scheme });
+        const c = await page.evaluate(() => {
+          // Drawn on a canvas, so an alpha colour is seen as it lands on the background.
+          const get = n => getComputedStyle(document.documentElement).getPropertyValue('--' + n).trim();
+          const ctx = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d');
+          const px = (...names) => {
+            for (const n of names) { if (!get(n)) return null; ctx.fillStyle = get(n); ctx.fillRect(0, 0, 1, 1); }
+            return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3);
+          };
+          return ['bg', 'surface'].map(b => ({ b, base: px(b), focus: px(b, 'focus'), border: px(b, 'control-border') }));
+        });
+        eq(c.length, 2, 'backgrounds measured');
+        for (const x of c) {
+          assert(contrast(x.focus, x.base) >= 3, '--focus on --' + x.b + ' is ' + contrast(x.focus, x.base).toFixed(2));
+          assert(x.border, '--control-border is missing');
+          assert(contrast(x.border, x.base) >= 3, '--control-border on --' + x.b + ' is ' + contrast(x.border, x.base).toFixed(2));
+        }
+        await page.__ctx.close();
+      });
+    }
+  }
+
+  test('root and pwd-gen: the language switch updates ?lang=, so a reload keeps it', async () => {
+    for (const url of ['/index.html', '/pwd-gen/index.html']) {
+      const page = await open(url + '?lang=fa&x=1');
+      eq(await page.getAttribute('html', 'lang'), 'fa', url + ' language from ?lang=');
+      await page.click('#langToggle');
+      eq(new URL(page.url()).search, '?lang=en&x=1', url + ' address after the switch');
+      await page.reload();
+      eq(await page.getAttribute('html', 'lang'), 'en', url + ' language after a reload');
+      await page.goto(base + url);
+      await page.click('#langToggle');
+      eq(new URL(page.url()).search, '', url + ' no parameter added');
+      await page.__ctx.close();
+    }
+  });
+
+  test('root: a tab still loading gets a language switch made meanwhile', async () => {
+    let release;
+    const gate = new Promise(r => { release = r; });
+    const page = await open('/index.html?lang=en', { before: p => p.route('**/pwd-gen/index.html*', async r => { await gate; await r.continue(); }) });
+    await page.click('.card[data-tool="pwd-gen"]');
+    await page.click('#langToggle');
+    release();
+    const frame = await toolFrame(page, 1);
+    await frame.waitForSelector('#output', { state: 'attached' });
+    await frame.waitForFunction(() => document.documentElement.lang === 'fa', null, { timeout: 3000 });
+    await page.__ctx.close();
+  });
+
+  test('root tabs: roles, one Tab stop, tablist holds only tabs', async () => {
+    const page = await workspace(['pwd-gen', 'azure-logs']);
+    const r = await page.evaluate(() => {
+      const list = document.querySelector('[role=tablist]');
+      const tabs = [...document.querySelectorAll('[role=tab]')];
+      return {
+        name: list.getAttribute('aria-label'),
+        foreign: [...list.querySelectorAll('*')].filter(e => !e.closest('[role=tab], [aria-hidden=true]') && e.getAttribute('role') !== 'presentation').length,
+        focusable: [...list.querySelectorAll('button, a, [tabindex]')].filter(e => e.getAttribute('role') !== 'tab').length,
+        stops: tabs.filter(t => t.tabIndex === 0).map(t => t.id),
+        selected: tabs.filter(t => t.getAttribute('aria-selected') === 'true').map(t => t.id),
+        panels: tabs.every(t => { const p = document.getElementById(t.getAttribute('aria-controls')); return p.getAttribute('role') === 'tabpanel' && p.getAttribute('aria-labelledby') === t.id; }),
+        orientation: list.getAttribute('aria-orientation'),
+      };
+    });
+    eq(JSON.stringify(r), JSON.stringify({ name: 'Tabs', foreign: 0, focusable: 0, stops: ['tab-t2'], selected: ['tab-t2'], panels: true, orientation: 'horizontal' }), 'tabs pattern');
+    await page.click('#layoutToggle');
+    eq(await page.getAttribute('[role=tablist]', 'aria-orientation'), 'vertical', 'orientation when vertical');
+    await page.__ctx.close();
+  });
+
+  test('root tabs: arrows (mirrored in Persian, up/down when vertical), Home, End', async () => {
+    for (const l of ['en', 'fa']) {
+      const page = await workspace(['pwd-gen', 'azure-logs'], { lang: l });
+      const [next, prev] = l === 'fa' ? ['ArrowLeft', 'ArrowRight'] : ['ArrowRight', 'ArrowLeft'];
+      const walk = async steps => {
+        for (const [key, want] of steps) {
+          await page.keyboard.press(key);
+          eq(await activeEl(page), want, l + ' focus after ' + key);
+          eq(await page.getAttribute('#' + want, 'aria-selected'), 'true', l + ' selected after ' + key);
+          eq(await page.isVisible('#' + want.replace('tab-', 'panel-')), true, l + ' panel shown after ' + key);
+        }
+      };
+      await page.focus('#tab-t2');
+      await walk([['Home', 'tab-home'], [next, 'tab-t1'], [next, 'tab-t2'], [next, 'tab-home'], [prev, 'tab-t2'], [prev, 'tab-t1'], ['End', 'tab-t2']]);
+      await page.click('#layoutToggle');
+      await page.focus('#tab-t2');
+      await walk([['ArrowUp', 'tab-t1'], ['ArrowDown', 'tab-t2'], [next, 'tab-t2'], ['Home', 'tab-home']]);
+      await page.__ctx.close();
+    }
+  });
+
+  test('root tabs: opening and closing keep focus on a tab', async () => {
+    const page = await workspace(['pwd-gen', 'azure-logs']);
+    await page.click('#tab-home');
+    await page.focus('.card[data-tool="pwd-gen"]');
+    await page.keyboard.press('Enter');
+    eq(await activeEl(page), 'tab-t3', 'focus after opening from a card');
+    await page.keyboard.press('Delete');
+    eq(await page.locator('.tab').count(), 3, 'tabs after Delete');
+    eq(await activeEl(page), 'tab-t2', 'focus after Delete');
+    await page.keyboard.press('Tab');
+    eq(await activeEl(page), 'closeCurrent', 'close button follows the tabs');
+    eq(await page.getAttribute('#closeCurrent', 'aria-label'), 'Close tab Azure logs', 'close button names the tab');
+    await page.keyboard.press('Enter');
+    eq(await activeEl(page), 'tab-t1', 'focus after the close button');
+    await page.click('.card[data-tool="pwd-gen"]', { trial: true, timeout: 300 }).then(() => { throw new Error('home panel visible'); }, () => {});
+    await page.click('#tab-home');
+    await page.click('.tab[data-id="t1"] .tab-close');
+    eq(await activeEl(page), 'tab-home', 'focus after closing another tab with the mouse');
+    await page.keyboard.press('Delete');
+    eq(await page.locator('.tab').count(), 1, 'home tab cannot be closed');
+    await page.__ctx.close();
+  });
+
+  test('root: a dirty tab asks before closing and before leaving, a clean one does not', async () => {
+    const page = await workspace(['pwd-gen', 'azure-logs']);
+    const dialogs = [];
+    let accept = false;
+    page.on('dialog', d => { dialogs.push(d.type() + ': ' + d.message()); accept ? d.accept() : d.dismiss(); });
+    const send = async (n, dirty) => {
+      await (await toolFrame(page, n)).evaluate(d => parent.postMessage({ type: 'tools:dirty', dirty: d }, location.origin), dirty);
+      await page.waitForTimeout(100);
+    };
+    // Not from one of the tabs: ignored.
+    await page.evaluate(() => window.postMessage({ type: 'tools:dirty', dirty: true }, location.origin));
+    await page.waitForTimeout(100);
+    await page.reload();
+    eq(dialogs.length, 0, 'dialogs for a clean workspace: ' + dialogs.join(' | '));
+
+    for (const key of ['pwd-gen', 'azure-logs']) { await page.click('#tab-home'); await page.click('.card[data-tool="' + key + '"]'); }
+    await send(1, true);
+    await page.click('.tab[data-id="t1"] .tab-close');
+    eq(dialogs.length, 1, 'asked before closing');
+    assert(/^confirm: Close the tab .*Password generator/.test(dialogs[0]), 'question: ' + dialogs[0]);
+    eq(await page.locator('.tab').count(), 3, 'tab kept after "Cancel"');
+    await page.close({ runBeforeUnload: true });
+    await page.waitForTimeout(300);
+    assert(!page.isClosed() && dialogs.length === 2 && dialogs[1].startsWith('beforeunload'), 'asked before leaving: ' + dialogs.join(' | '));
+    await page.click('.tab[data-id="t2"] .tab-close');
+    eq(dialogs.length, 2, 'clean tab closed without a question');
+    accept = true;
+    await page.click('.tab[data-id="t1"] .tab-close');
+    eq(await page.locator('.tab').count(), 1, 'tab closed after "OK"');
+    await page.reload();
+    eq(dialogs.length, 3, 'no question once the dirty tab is gone');
+
+    await page.click('.card[data-tool="pwd-gen"]');
+    await send(1, true);
+    await send(1, false);
+    await page.click('.tab[data-id="t1"] .tab-close');
+    eq(dialogs.length, 3, 'no question after dirty: false');
+    await page.__ctx.close();
+  });
+
+  test('root ignores tools:dirty from a tab that went to another origin', async () => {
+    const page = await open('/index.html?lang=en');
+    const other = base.replace('127.0.0.1', 'localhost');
+    await page.__ctx.unrouteAll();
+    await page.click('.card[data-tool="pwd-gen"]');
+    const dialogs = [];
+    page.on('dialog', d => { dialogs.push(d.message()); d.accept(); });
+    let frame = await toolFrame(page, 1);
+    await frame.goto(other + '/pwd-gen/index.html');
+    await frame.evaluate(() => parent.postMessage({ type: 'tools:dirty', dirty: true }, '*'));
+    await page.waitForTimeout(100);
+    await page.click('.tab[data-id="t1"] .tab-close');
+    eq(dialogs.length, 0, 'foreign page made the tab dirty');
+    // The same message from our own page does count, so the check above means something.
+    await page.click('.card[data-tool="pwd-gen"]');
+    frame = await toolFrame(page, 2);
+    await frame.waitForSelector('#output', { state: 'attached' });
+    await frame.evaluate(() => parent.postMessage({ type: 'tools:dirty', dirty: true }, '*'));
+    await page.waitForTimeout(100);
+    await page.click('.tab[data-id="t2"] .tab-close');
+    eq(dialogs.length, 1, 'own page made the tab dirty');
+    await page.__ctx.close();
+  });
+
+  for (const l of ['fa', 'en']) {
+    test('root ' + l + ' at 390px: top bar, home stays, a cue for hidden tabs, 44px targets', async () => {
+      const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+      await context.route(u => !u.href.startsWith(base), r => r.abort());
+      await context.addInitScript(() => localStorage.setItem('tools:tab-layout', 'vertical'));
+      const page = await context.newPage();
+      await page.goto(base + '/index.html?lang=' + l);
+      for (const key of ['reader', 'pwd-gen', 'azure-logs', 'reader']) {
+        await page.click('#tab-home');
+        await page.click('.card[data-tool="' + key + '"]');
+      }
+      await page.waitForTimeout(100);
+      const r = await page.evaluate(() => {
+        const box = s => document.querySelector(s).getBoundingClientRect();
+        const home = box('#tab-home'), bar = box('.tabbar'), list = box('[role=tablist]'), panel = box('#panels');
+        return { homeIn: home.left >= 0 && home.right <= innerWidth, bar: bar.height, share: list.width / bar.width, panel: panel.width,
+          cue: getComputedStyle(document.getElementById('tabScroll') || document.body).maskImage,
+          small: [...document.querySelectorAll('.tabbar button, .tab-close')].filter(e => e.offsetParent && !e.matches('.close-current'))
+            .map(e => [e.id || e.className, e.getBoundingClientRect()]).filter(([, b]) => b.width < 44 || b.height < 44).map(([n]) => n) };
+      });
+      eq(r.panel, 390, 'width left for the tool');
+      assert(r.homeIn, 'home tab scrolled away');
+      assert(r.share > 0.75, 'tabs get ' + Math.round(r.share * 100) + '% of the bar');
+      assert(r.cue !== 'none', 'no cue for the tabs out of sight');
+      eq(r.small.join(), '', 'targets under 44px');
+      eq(await page.getAttribute('[role=tablist]', 'aria-orientation'), 'horizontal', 'orientation');
+      await context.close();
+    });
+  }
+
+  test('root at 200% text: the toggles stay inside the vertical bar', async () => {
+    for (const l of ['fa', 'en']) {
+      const page = await workspace(['pwd-gen'], { lang: l });
+      await page.click('#layoutToggle');
+      await page.addStyleTag({ content: 'html { font-size: 200% }' });
+      const over = await page.evaluate(() => {
+        const bar = document.querySelector('.tabbar').getBoundingClientRect();
+        return [...document.querySelectorAll('#langToggle, #layoutToggle')].filter(b => {
+          const r = b.getBoundingClientRect();
+          return r.left < bar.left || r.right > bar.right || b.scrollWidth > b.clientWidth;
+        }).map(b => b.id);
+      });
+      eq(over.join(), '', l + ' outside the bar');
+      await page.__ctx.close();
+    }
+  });
+
+  test('.assetsignore and .dockerignore are identical, drop dotfiles and keep _headers', async () => {
+    const [a, d] = ['.assetsignore', '.dockerignore'].map(f => fs.readFileSync(path.join(ROOT, f), 'utf8'));
+    eq(a, d, 'ignore files');
+    const lines = a.split('\n');
+    assert(lines.includes('.*'), 'dotfiles such as .claude/ are not ignored');
+    assert(!lines.includes('_headers'), 'Cloudflare needs _headers');
   });
 
   for (const { name, fn } of tests) {
