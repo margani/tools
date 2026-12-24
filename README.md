@@ -8,7 +8,8 @@ Live: https://tools.whosane.dev
 
 The home page is a small tab workspace: each tool opens in its own tab, as many
 times as you like (two readers with different texts, say), with the tabs along the
-top or down the side. The interface follows your browser's language (Persian or
+top or down the side (always along the top on a phone). A tab that holds your text or
+logs asks before it closes. The interface follows your browser's language (Persian or
 English) and has a switch on every page.
 
 The reader used to live at `/persian-reader/`; that address still forwards to
@@ -17,7 +18,7 @@ The reader used to live at `/persian-reader/`; that address still forwards to
 | Tool | What it does | Live |
 |---|---|---|
 | [Reader](reader/) | Paste Persian or English text (or both) and read it in the right direction and a clear font, plain or rendered as Markdown, with reading settings (font, size, spacing, width, colour themes, reading ruler, focus view). | https://tools.whosane.dev/reader/ |
-| [Password generator](pwd-gen/) | A random password of the length and character sets you choose, from `crypto.getRandomValues`, with a strength bar and copy. Nothing is stored or sent. | https://tools.whosane.dev/pwd-gen/ |
+| [Password generator](pwd-gen/) | A random password of the length and character sets you choose, from `crypto.getRandomValues`, with a strength bar, an option for shell-safe symbols, and copy. Nothing is stored or sent. | https://tools.whosane.dev/pwd-gen/ |
 | [Azure logs](azure-logs/) | Read Azure Monitor resource logs from your storage account with a SAS token, grouped by resource, with paging and filters. The browser calls Azure Blob Storage directly; the token is never stored. The page explains the CORS rule the account needs. | https://tools.whosane.dev/azure-logs/ |
 
 ## Run it yourself
@@ -31,7 +32,8 @@ The pages need no server and no Cloudflare. Pick one:
   docker build -t tools .
   docker run --rm -p 8080:80 tools
   ```
-  then http://localhost:8080
+  then http://localhost:8080. The image sends the same security headers as the live
+  site, taken from `_headers`.
 
 ## Tests
 
