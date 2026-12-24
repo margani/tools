@@ -4,8 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<!-- The SAS token may only travel to Azure Blob Storage: connect-src names
-     nothing else, so even an injected script could not send it elsewhere. -->
+<!-- connect-src allows Azure Blob Storage and nothing else. It cannot name the
+     visitor's own account, so it does not stop a request to another storage
+     account; that rests on this page loading no third-party script and never
+     treating log content as HTML. The script checks the account itself. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src https://*.blob.core.windows.net; img-src data:; base-uri 'none'; form-action 'none'">
 <title>لاگ‌های Azure</title>
 <meta name="description" content="Read Azure Monitor resource logs from your storage account in the browser, grouped by resource. Nothing goes through a server.">
@@ -22,7 +24,8 @@
     --border: #e2e0da;
     --accent: #2f6f5e;
     --accent-text: #ffffff;
-    --focus: #2f6f5e55;
+    --focus: #2f6f5e;
+    --control-border: #85857f;
     --code-bg: #f1efe9;
     --radius: 14px;
     --error: #b4232a;
@@ -37,7 +40,8 @@
       --border: #333338;
       --accent: #6cc4a8;
       --accent-text: #0f1f1a;
-      --focus: #6cc4a855;
+      --focus: #6cc4a8;
+      --control-border: #71717a;
       --code-bg: #26262a;
       --error: #f08080;
       --warning: #e0b050;
@@ -74,22 +78,22 @@
     color: var(--text);
     cursor: pointer;
   }
-  button:hover:not(:disabled) { border-color: var(--accent); }
-  button:disabled { opacity: .55; cursor: default; }
+  button:hover:not([aria-disabled="true"]) { border-color: var(--accent); }
+  button[aria-disabled="true"] { opacity: .55; cursor: default; }
   button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
   button.small { min-height: 32px; padding: 2px 12px; font-size: .85rem; }
-  button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+  button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible, pre:focus-visible, h2:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
   input, select {
-    font: inherit;
-    font-size: .95rem;
+    font: inherit; /* 1rem: iOS zooms the page into a field with smaller text */
     min-height: 40px;
     width: 100%;
     padding: 6px 10px;
     color: var(--text);
     background: var(--bg);
-    border: 1px solid var(--border);
+    border: 1px solid var(--control-border);
     border-radius: 10px;
   }
+  [aria-invalid="true"] { border-color: var(--error); }
   .card {
     background: var(--surface);
     border: 1px solid var(--border);
@@ -120,7 +124,7 @@
   .help li { margin-bottom: 12px; }
   .help ul { padding-inline-start: 1.2em; margin: 6px 0; }
   /* start, not end: the hint under the SAS field pushed the account field down. */
-  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; align-items: start; }
+  .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; align-items: start; }
   .field label { display: block; color: var(--muted); font-size: .9rem; margin-bottom: 4px; }
   .field .hint { color: var(--muted); font-size: .8rem; margin: 4px 0 0; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
@@ -129,12 +133,13 @@
   .msg.error { color: var(--error); }
   .count { color: var(--muted); font-size: .9rem; }
 
-  .blobs { list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid var(--border); }
-  .blobs li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--border); }
-  .blobs .name { flex: 1 1 auto; min-width: 0; font-size: .8rem; }
+  .blobs { display: grid; grid-template-columns: minmax(0, 1fr) auto fit-content(260px) auto; column-gap: 12px; list-style: none; margin: 12px 0 0; padding: 0; border-top: 1px solid var(--border); }
+  /* One shared grid, so sizes, states and buttons line up from row to row. */
+  .blobs li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); }
+  .blobs .name { min-width: 0; font-size: .8rem; }
   .blobs .res { color: var(--muted); }
-  .blobs .meta { flex: 0 0 auto; color: var(--muted); font-size: .8rem; white-space: nowrap; }
-  .blobs .state { flex: 0 0 auto; font-size: .8rem; color: var(--muted); }
+  .blobs .meta { color: var(--muted); font-size: .8rem; white-space: nowrap; }
+  .blobs .state { font-size: .8rem; color: var(--muted); }
   .blobs .state.error { color: var(--error); }
 
   .resources { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
@@ -152,7 +157,7 @@
   .res-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--surface); box-shadow: inset 0 0 0 1px var(--accent); }
   .res-chip .name { font-weight: 600; }
   .res-chip .sub { color: var(--muted); font-size: .75rem; }
-  .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr)); gap: 10px; margin-bottom: 12px; }
 
   .records { margin: 0; padding: 0; list-style: none; }
   .records li { border-bottom: 1px solid var(--border); }
@@ -177,8 +182,17 @@
   footer { margin-top: 28px; color: var(--muted); font-size: .85rem; }
   @media (max-width: 480px) {
     .card { padding: 14px; }
-    .blobs li { flex-wrap: wrap; }
-    .blobs .name { flex-basis: 100%; }
+    .blobs li { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+    .blobs .name { flex: 1 0 100%; }
+    .blobs .state { flex: 1 1 0; }
+  }
+  @media (pointer: coarse) {
+    button, button.small, .lang-toggle, input, select { min-height: 44px; }
+    .help summary, .records summary { padding-block: 10px; }
+  }
+  /* Forced colours drop the box-shadow and make all borders one colour. */
+  @media (forced-colors: active) {
+    .res-chip[aria-pressed="true"] { border: 3px solid Highlight; }
   }
 </style>
 </head>
@@ -191,29 +205,30 @@
       <a class="back" href="../index.html" data-i18n="back">همه‌ی ابزارها ←</a>
     </span>
   </header>
+  <main>
   <p class="lead" data-i18n="lead">لاگ‌های منابع Azure Monitor را مستقیم از حساب ذخیره‌سازی خودتان بخوانید، دسته‌بندی‌شده بر اساس منبع. مرورگر مستقیم با Azure حرف می‌زند و هیچ چیز از سرور ما رد نمی‌شود.</p>
 
-  <details class="card help" id="help" open>
+  <details class="card help" id="help">
     <summary data-i18n="setup">پیش از شروع: CORS و توکن SAS</summary>
     <ol data-lang="fa">
       <li>
-        <b>اجازه‌ی CORS.</b> مرورگر فقط وقتی می‌تواند از حساب ذخیره‌سازی بخواند که سرویس Blob آن، نشانی این صفحه را مجاز کرده باشد. در پورتال Azure: حساب ذخیره‌سازی ← Settings ← Resource sharing (CORS) ← زبانه‌ی Blob service، یک قانون بیفزایید:
+        <b>اجازه‌ی CORS.</b> مرورگر فقط وقتی می‌تواند از حساب ذخیره‌سازی بخواند که سرویس Blob آن، نشانی این صفحه را مجاز کرده باشد. در پورتال <bdi lang="en" dir="ltr">Azure</bdi>: حساب ذخیره‌سازی ← <bdi lang="en" dir="ltr">Settings</bdi> ← <bdi lang="en" dir="ltr">Resource sharing (CORS)</bdi> ← زبانه‌ی <bdi lang="en" dir="ltr">Blob service</bdi>، یک قانون بیفزایید:
         <ul>
-          <li>مبدأهای مجاز (Allowed origins): <code class="origin"></code></li>
-          <li>روش‌های مجاز (Allowed methods): <code>GET</code> و <code>OPTIONS</code></li>
-          <li>سرآیندها (Allowed / Exposed headers): <code>*</code>، و Max age: <code>3600</code></li>
+          <li>مبدأهای مجاز (<bdi lang="en" dir="ltr">Allowed origins</bdi>): <code class="origin"></code></li>
+          <li>روش‌های مجاز (<bdi lang="en" dir="ltr">Allowed methods</bdi>): <code>GET</code> و <code>OPTIONS</code></li>
+          <li>سرآیندها (<bdi lang="en" dir="ltr">Allowed / Exposed headers</bdi>): <code>*</code>، و <bdi lang="en" dir="ltr">Max age</bdi>: <code>3600</code></li>
         </ul>
-        یا با Azure CLI:
-        <pre class="cli"></pre>
-        اگر فایروال حساب روشن است، نشانی IP شما هم باید مجاز باشد. صفحه‌ای که از روی دیسک (file://) باز شود مبدأ ندارد؛ از نشانی وب یا یک سرور محلی استفاده کنید.
+        یا با <bdi lang="en" dir="ltr">Azure CLI</bdi>:
+        <pre class="cli" tabindex="0" role="group" data-i18n-aria="cliLabel"></pre>
+        اگر فایروال حساب روشن است، نشانی IP شما هم باید مجاز باشد. صفحه‌ای که از روی دیسک (<bdi lang="en" dir="ltr">file://</bdi>) باز شود مبدأ ندارد؛ از نشانی وب یا یک سرور محلی استفاده کنید.
       </li>
       <li>
-        <b>توکن SAS فقط‌خواندنی.</b> حساب ذخیره‌سازی ← Security + networking ← Shared access signature:
+        <b>توکن SAS فقط‌خواندنی.</b> حساب ذخیره‌سازی ← <bdi lang="en" dir="ltr">Security + networking</bdi> ← <bdi lang="en" dir="ltr">Shared access signature</bdi>:
         <ul>
           <li>سرویس: <code>Blob</code>؛ نوع منابع: <code>Service</code>، <code>Container</code>، <code>Object</code></li>
           <li>دسترسی‌ها: فقط <code>Read</code> و <code>List</code>؛ پروتکل: <code>HTTPS only</code>؛ انقضای کوتاه</li>
         </ul>
-        بدون نوع Service فهرست کانتینرها در دسترس نیست و نام کانتینر (مثل <code>insights-logs-…</code>) را باید خودتان بنویسید. توکن SAS یک کانتینر با Read و List هم کار می‌کند.
+        بدون نوع <bdi lang="en" dir="ltr">Service</bdi> فهرست کانتینرها در دسترس نیست و نام کانتینر (مثل <code>insights-logs-…</code>) را باید خودتان بنویسید. توکن SAS یک کانتینر با Read و List هم کار می‌کند.
       </li>
       <li>
         <b>توکن کجا می‌رود؟</b> فقط در حافظه‌ی همین صفحه می‌ماند: ذخیره نمی‌شود، در نشانی صفحه نمی‌آید و فقط به <code class="host">&lt;account&gt;.blob.core.windows.net</code> فرستاده می‌شود. با بستن یا بازخوانی صفحه فراموش می‌شود.
@@ -228,7 +243,7 @@
           <li>Allowed headers and Exposed headers: <code>*</code>; Max age: <code>3600</code></li>
         </ul>
         Or with the Azure CLI:
-        <pre class="cli"></pre>
+        <pre class="cli" tabindex="0" role="group" data-i18n-aria="cliLabel"></pre>
         If the account's firewall is on, your IP address must be allowed too. A page opened from disk (file://) has no origin; use the website or a local server.
       </li>
       <li>
@@ -249,12 +264,12 @@
     <div class="fields">
       <div class="field">
         <label for="account" data-i18n="account">نام حساب ذخیره‌سازی</label>
-        <input id="account" class="ltr" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="mystorageaccount" maxlength="24">
+        <input id="account" class="ltr" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="mystorageaccount" aria-describedby="connectMsg">
       </div>
       <div class="field">
         <label for="sas" data-i18n="sas">توکن SAS</label>
-        <input id="sas" class="ltr" type="password" autocomplete="off" spellcheck="false" placeholder="sv=…&amp;sig=…">
-        <p class="hint" data-i18n="sasHint">می‌توانید کل نشانی SAS را هم بچسبانید.</p>
+        <input id="sas" class="ltr" type="password" autocomplete="off" spellcheck="false" placeholder="sv=…&amp;sig=…" aria-describedby="sasHint connectMsg">
+        <p class="hint" id="sasHint" data-i18n="sasHint">می‌توانید کل نشانی SAS را هم بچسبانید.</p>
       </div>
     </div>
     <div class="row">
@@ -264,13 +279,13 @@
     <p class="msg" id="connectMsg" role="status"></p>
   </section>
 
-  <section class="card" id="browseCard" hidden>
-    <h2 data-i18n="blobsTitle">فایل‌ها</h2>
+  <section class="card" id="browseCard" aria-labelledby="blobsTitle" hidden>
+    <h2 id="blobsTitle" data-i18n="blobsTitle">فایل‌ها</h2>
     <div class="fields">
       <div class="field">
         <label for="containerSel" data-i18n="container">کانتینر</label>
         <select id="containerSel" class="ltr"></select>
-        <input id="containerName" class="ltr" type="text" autocomplete="off" spellcheck="false" placeholder="insights-logs-…" hidden data-i18n-aria="container" aria-label="کانتینر">
+        <input id="containerName" class="ltr" type="text" autocomplete="off" spellcheck="false" placeholder="insights-logs-…" hidden data-i18n-aria="container" aria-label="کانتینر" aria-describedby="browseMsg">
       </div>
       <div class="field">
         <label for="prefix" data-i18n="prefix">پیشوند مسیر (اختیاری)</label>
@@ -291,8 +306,8 @@
     <ul class="blobs" id="blobs"></ul>
   </section>
 
-  <section class="card" id="logsCard" hidden>
-    <h2 data-i18n="logsTitle">رکوردها</h2>
+  <section class="card" id="logsCard" aria-labelledby="logsTitle" hidden>
+    <h2 id="logsTitle" tabindex="-1" data-i18n="logsTitle">رکوردها</h2>
     <div class="resources" id="resources" role="group" data-i18n-aria="resources" aria-label="منابع"></div>
     <div class="filters">
       <div class="field"><label for="q" data-i18n="search">جست‌وجو</label><input id="q" type="search" dir="auto" autocomplete="off"></div>
@@ -308,6 +323,8 @@
       <button type="button" class="small" id="next" data-i18n="next">بعدی</button>
     </div>
   </section>
+
+  </main>
 
   <footer data-i18n="footer">همه‌چیز در همین مرورگر انجام می‌شود؛ توکن و لاگ‌ها ذخیره نمی‌شوند و جز به Azure به جایی فرستاده نمی‌شوند.</footer>
 </div>
@@ -326,20 +343,32 @@
   const CONTAINER_RE = /^(?:\$logs|[a-z0-9](?:[a-z0-9]|-(?!-)){1,61}[a-z0-9])$/;
 
   // Accepts a bare token ("sv=…&sig=…" or "?sv=…") or a whole SAS URL, which
-  // also names the account and, for a container SAS, the container.
+  // also names the account and, for a container SAS, the container. `error` is a
+  // STRINGS key: a URL this page cannot honour must stop here, or its token
+  // would go to the public-cloud account of the same name (#34).
   function parseSasInput(raw) {
-    let text = String(raw || '').trim();
-    const out = { sas: '', account: '', container: '' };
-    if (/^https:\/\//i.test(text)) {
+    const out = { sas: '', account: '', container: '', error: '', host: '' };
+    // Tokens copied from code or a chat often keep their quotes.
+    let text = String(raw || '').trim().replace(/^["'`<\u201C\u2018\u00AB]+|["'`>\u201D\u2019\u00BB]+$/g, '').trim();
+    // "account.blob.core.windows.net/…?sv=…" without a scheme is a URL too.
+    if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?([/?]|$)/i.test(text)) text = 'https://' + text;
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
       let u;
-      try { u = new URL(text); } catch (e) { return out; }
-      const m = u.hostname.toLowerCase().match(/^([a-z0-9]{3,24})\.blob\.core\.windows\.net$/);
-      if (m) out.account = m[1];
-      const first = decodeURIComponent(u.pathname.split('/')[1] || '');
+      try { u = new URL(text); } catch (e) { out.error = 'errUrl'; return out; }
+      out.host = u.hostname.toLowerCase();
+      const m = out.host.match(/^([a-z0-9]{3,24})(-secondary)?\.blob\.core\.windows\.net$/);
+      // http:// is fine to accept: only the account name and the token are
+      // taken from the URL, and every request goes over https.
+      if (!m || !/^https?:$/.test(u.protocol) || u.port) { out.error = 'errHost'; return out; }
+      if (m[2]) { out.error = 'errSecondary'; return out; }
+      out.account = m[1];
+      let first;
+      try { first = decodeURIComponent(u.pathname.split('/')[1] || ''); } catch (e) { out.error = 'errUrl'; return out; }
       if (CONTAINER_RE.test(first)) out.container = first;
       text = u.search;
     }
-    out.sas = text.replace(/^\?/, '');
+    out.sas = text.replace(/^[?&]+/, '');
+    if (/%(?![0-9a-f]{2})/i.test(out.sas)) out.error = 'errEscape';
     return out;
   }
 
@@ -385,35 +414,127 @@
     return { blobs, containers, next };
   }
 
-  // Azure Monitor writes JSON Lines (one record per line); older blobs and some
-  // categories (NSG flow logs) hold one {"records": [...]} object instead.
-  function parseRecords(body) {
-    const text = String(body).replace(/^\uFEFF/, '').trim();
-    if (!text) return { records: [], bad: 0 };
-    if (text[0] === '{') {
-      try {
-        const whole = JSON.parse(text);
-        if (Array.isArray(whole.records)) return { records: whole.records.filter(r => r && typeof r === 'object'), bad: 0 };
-        return { records: [whole], bad: 0 };
-      } catch (e) { /* more than one line: fall through */ }
+  // Storage Analytics logs ($logs) are not JSON but ";"-separated lines.
+  // https://learn.microsoft.com/rest/api/storageservices/storage-analytics-log-format
+  // operationName, resultType, resultSignature and category carry the names the
+  // Azure Monitor records use, so the filters work on both.
+  const STORAGE_FIELDS = ['version', 'time', 'operationName', 'resultType', 'resultSignature', 'endToEndLatencyMs',
+    'serverLatencyMs', 'authenticationType', 'requesterAccountName', 'ownerAccountName', 'category', 'requestUrl',
+    'requestedObjectKey', 'requestId', 'operationCount', 'requesterIpAddress', 'requestVersion', 'requestHeaderSize',
+    'requestPacketSize', 'responseHeaderSize', 'responsePacketSize', 'requestContentLength', 'requestMd5', 'serverMd5',
+    'etag', 'lastModifiedTime', 'conditionsUsed', 'userAgent', 'referrer', 'clientRequestId', 'userObjectId', 'tenantId',
+    'applicationId', 'audience', 'issuer', 'userPrincipalName', 'reserved', 'authorizationDetail'];
+  const ENTITIES = { quot: '"', amp: '&', lt: '<', gt: '>', '#39': "'", '#10': '\n' };
+  function parseStorageLine(line) {
+    if (!/^[12]\.0;\d{4}-\d\d-\d\dT[^;]*;[^;]+;/.test(line)) return null;
+    const values = [];
+    let start = 0, quoted = false;
+    for (let i = 0; i <= line.length; i++) {
+      if (line[i] === '"') quoted = !quoted;
+      else if (i === line.length || (line[i] === ';' && !quoted)) { values.push(line.slice(start, i)); start = i + 1; }
     }
-    const records = [];
-    let bad = 0;
-    for (const line of text.split(/\r?\n/)) {
-      const s = line.trim().replace(/,$/, '');
-      if (!s) continue;
-      try {
-        const r = JSON.parse(s);
-        if (r && typeof r === 'object') records.push(r); else bad++;
-      } catch (e) { bad++; }
-    }
-    return { records, bad };
+    const r = {};
+    STORAGE_FIELDS.forEach((name, i) => {
+      const v = (values[i] || '').replace(/^"+|"+$/g, '').replace(/&(quot|amp|lt|gt|#39|#10);/g, (_, e) => ENTITIES[e]);
+      if (v) r[name] = v;
+    });
+    return r;
   }
 
+  class AzError extends Error {
+    constructor(kind, status, code, detail) { super(kind); this.kind = kind; this.status = status; this.code = code; this.detail = detail; }
+  }
+
+  // Azure Monitor writes JSON Lines (one record per line); older blobs and some
+  // categories (NSG flow logs) hold one {"records": [...]} object instead. Text
+  // is taken in pieces and parsed line by line, because Chromium turns a body
+  // over its string limit (about 512 MB) into '' without an error (#33).
+  const MAX_LINE = 4e8, MAX_HELD = 1e8;
+  function recordParser() {
+    const records = [];
+    let bad = 0;
+    let parts = [], size = 0; // the unfinished last line
+    let first = true;
+    let held = null, heldSize = 0; // lines of what may be one pretty-printed document
+    const add = v => { if (v && typeof v === 'object' && !Array.isArray(v)) records.push(v); else bad++; };
+    function take(text) {
+      let v;
+      try { v = JSON.parse(text); } catch (e) {
+        v = parseStorageLine(text);
+        if (!v) return false;
+      }
+      if (Array.isArray(v)) v.forEach(add);
+      else if (v && Array.isArray(v.records) && !v.time) v.records.forEach(add);
+      else add(v);
+      return true;
+    }
+    const takeLine = s => { if (!take(s.replace(/,$/, ''))) bad++; };
+    function release() { const lines = held; held = null; lines.forEach(takeLine); }
+    function line(raw) {
+      const s = raw.trim();
+      if (!s) return;
+      if (held) {
+        held.push(s);
+        heldSize += s.length;
+        if (heldSize > MAX_HELD) release();
+      } else if (first && /^[{[]/.test(s)) {
+        if (!take(s)) { held = [s]; heldSize = s.length; }
+      } else takeLine(s);
+      first = false;
+    }
+    return {
+      push(chunk) {
+        let i = 0, j;
+        while ((j = chunk.indexOf('\n', i)) >= 0) {
+          parts.push(chunk.slice(i, j));
+          line(parts.join(''));
+          parts = []; size = 0; i = j + 1;
+        }
+        if (i < chunk.length) { parts.push(chunk.slice(i)); size += chunk.length - i; }
+        if (size > MAX_LINE) throw new AzError('tooBig');
+      },
+      end() {
+        line(parts.join(''));
+        parts = [];
+        if (held && take(held.join('\n'))) held = null;
+        if (held) release();
+        return { records, bad };
+      },
+    };
+  }
+  function parseRecords(body) {
+    const p = recordParser();
+    p.push(String(body).replace(/^\uFEFF/, ''));
+    return p.end();
+  }
+
+  // Milliseconds since the epoch, NaN if unreadable. Azure's times are UTC, so
+  // one without a zone is read as UTC, not as the visitor's local time (#33).
+  function parseTime(raw) {
+    let s = String(raw || '').trim().replace(/(:\d\d\.\d{3})\d+/, '$1');
+    if (/^\d{4}-\d\d-\d\d \d/.test(s)) s = s.replace(' ', 'T');
+    if (/:\d\d/.test(s) && !/:\d\d(\.\d+)?\s*([ap]m)?\s*(z|utc|gmt|[+-]\d\d(:?\d\d)?)$/i.test(s)) s += /^\d{4}-\d\d-\d\dT/.test(s) ? 'Z' : ' UTC';
+    return Date.parse(s.replace(/([+-]\d\d)$/, m => /:/.test(s) ? m + ':00' : m));
+  }
+  function formatTime(raw) {
+    const ms = parseTime(raw);
+    return Number.isNaN(ms) ? String(raw || '') || '—' : new Date(ms).toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
+  }
+
+  // Search text: the record's JSON with its escapes undone, so C:\temp or
+  // say "hi" is found as it is written (#33).
+  const ESCAPES = { b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
+  const unescapeJson = s => s.includes('\\')
+    ? s.replace(/\\(?:u([0-9a-f]{4})|(.))/gi, (_, hex, c) => hex ? String.fromCharCode(parseInt(hex, 16)) : ESCAPES[c] || c) : s;
+
   const field = (r, ...keys) => { for (const k of keys) if (r[k] != null && r[k] !== '') return String(r[k]); return ''; };
+  const timeOf = r => field(r, 'time', 'TimeGenerated', 'timeStamp');
   const levelOf = r => field(r, 'level', 'Level', 'resultType', 'resultSignature');
 
   // ---- UI language (#14) ----
+
+  // Latin runs inside a Persian sentence, isolated so they keep their order.
+  const ltr = s => '\u2066' + s + '\u2069';
 
   const STRINGS = {
     fa: {
@@ -447,12 +568,26 @@
       prev: 'قبلی',
       next: 'بعدی',
       footer: 'همه‌چیز در همین مرورگر انجام می‌شود؛ توکن و لاگ‌ها ذخیره نمی‌شوند و جز به Azure به جایی فرستاده نمی‌شوند.',
+      cliLabel: 'فرمان Azure CLI',
+      jsonLabel: 'متن JSON رکورد',
+      reload: 'بارگذاری دوباره',
+      loadAnyway: 'با این حال بارگذاری کن',
+      changed: 'داده‌ی تازه دارد',
+      largeWarn: size => 'حجم این فایل زیاد است (' + ltr(size) + ') و ممکن است صفحه را کند یا متوقف کند. برای ادامه «با این حال بارگذاری کن» را بزنید.',
+      largeLeft: n => 'فایل‌های بزرگ بارگذاری نشدند (' + n + ')؛ هر کدام را جدا بارگذاری کنید.',
+      errUrl: 'نشانی SAS خراب است؛ آن را دوباره کامل کپی کنید.',
+      errEscape: 'توکن SAS خراب است؛ یک کد درصدی (مثل ' + ltr('%3D') + ') در آن ناقص است. دوباره کپی کنید.',
+      errHost: host => 'نشانی SAS به ' + ltr(host) + ' اشاره می‌کند؛ این ابزار فقط با ' + ltr('<account>.blob.core.windows.net') + ' (ابر عمومی Azure) کار می‌کند. هیچ درخواستی فرستاده نشد.',
+      errSecondary: 'نشانی ثانویه (' + ltr('-secondary') + ') پشتیبانی نمی‌شود؛ نشانی اصلی حساب را بدهید. هیچ درخواستی فرستاده نشد.',
+      errMismatch: (typed, url) => 'نام حساب نوشته‌شده (' + ltr(typed) + ') با حساب نشانی SAS (' + ltr(url) + ') یکی نیست؛ یکی را درست کنید. هیچ درخواستی فرستاده نشد.',
+      errTooBig: 'یک سطر این فایل آن‌قدر بزرگ است که در مرورگر باز نمی‌شود.',
+      errAnswer: 'پاسخ Azure خوانده نشد.',
       errAccount: 'نام حساب باید ۳ تا ۲۴ حرف کوچک لاتین یا رقم باشد.',
       errSas: 'توکن SAS کامل نیست؛ پارامتر sig را ندارد.',
       errContainer: 'نام کانتینر معتبر نیست.',
       errNetwork: 'درخواست به Azure نرسید یا مرورگر پاسخ را نپذیرفت. معمولاً یعنی قانون CORS برای این نشانی تنظیم نشده یا فایروال حساب جلوی آن را گرفته؛ بخش «پیش از شروع» را ببینید.',
-      errAzure: (status, code, msg) => 'پاسخ Azure: ' + status + ' ' + code + (msg ? ' — ' + msg : ''),
-      errType: 'این توکن به این نوع منبع دسترسی ندارد؛ نوع‌های Service، Container و Object را در SAS فعال کنید.',
+      errAzure: (status, code, msg) => 'پاسخ Azure: ' + ltr(status + ' ' + code + (msg ? ' — ' + msg : '')),
+      errType: 'این توکن به این نوع منبع دسترسی ندارد؛ نوع‌های Service و Container و Object را در SAS فعال کنید.',
       errAuth: 'امضای توکن پذیرفته نشد یا توکن منقضی شده است.',
       errPerm: 'این توکن دسترسی لازم را ندارد؛ Read و List هر دو لازم‌اند.',
       noContainers: 'فهرست کانتینرها در دسترس نیست (احتمالاً توکن نوع Service را ندارد)؛ نام کانتینر را بنویسید.',
@@ -502,6 +637,20 @@
       prev: 'Previous',
       next: 'Next',
       footer: 'Everything happens in this browser; the token and the logs are not stored and go nowhere but Azure.',
+      cliLabel: 'Azure CLI command',
+      jsonLabel: 'Record JSON',
+      reload: 'Reload',
+      loadAnyway: 'Load anyway',
+      changed: 'Has newer data',
+      largeWarn: size => 'This blob is large (' + size + ') and may slow down or crash the page. Press "Load anyway" to go on.',
+      largeLeft: n => n === '1' ? '1 large blob was left out; load it on its own.' : n + ' large blobs were left out; load them one by one.',
+      errUrl: 'The SAS URL is damaged; copy the whole URL again.',
+      errEscape: 'The SAS token is damaged: a percent code (such as %3D) in it is cut off. Copy it again.',
+      errHost: host => 'The SAS URL points to ' + host + '; this tool only works with <account>.blob.core.windows.net (the public Azure cloud). No request was sent.',
+      errSecondary: 'The secondary endpoint (-secondary) is not supported; use the primary address of the account. No request was sent.',
+      errMismatch: (typed, url) => 'The typed account name (' + typed + ') is not the account in the SAS URL (' + url + '); correct one of them. No request was sent.',
+      errTooBig: 'One line of this blob is too large to open in a browser.',
+      errAnswer: 'The answer from Azure could not be read.',
       errAccount: 'The account name must be 3 to 24 lowercase letters or digits.',
       errSas: 'The SAS token looks incomplete: it has no sig parameter.',
       errContainer: 'That container name is not valid.',
@@ -515,13 +664,13 @@
       connectedContainer: 'Connected.',
       checking: 'Connecting…',
       listing: 'Listing…',
-      blobCount: (n, more) => n + ' blobs listed' + (more ? ', more pages available' : ''),
+      blobCount: (n, more) => n + (n === '1' ? ' blob' : ' blobs') + ' listed' + (more ? ', more pages available' : ''),
       noBlobs: 'No blobs found with this prefix.',
       loading: (d, n) => 'Loading ' + d + ' of ' + n + '…',
-      loadedState: n => n + ' records',
-      badLines: n => n + ' unreadable lines',
+      loadedState: n => n + (n === '1' ? ' record' : ' records'),
+      badLines: n => n + (n === '1' ? ' unreadable line' : ' unreadable lines'),
       failed: 'Error',
-      recordCount: (shown, total) => shown + ' of ' + total + ' records',
+      recordCount: (shown, total) => shown + ' of ' + total + (total === '1' ? ' record' : ' records'),
       pageInfo: (p, n) => 'Page ' + p + ' of ' + n,
       noRecords: 'No records yet; list some blobs and load them.',
       noMatch: 'No records match these filters.',
@@ -548,15 +697,20 @@
   // Bumped on every reset: results of a load started before Disconnect or a
   // new connection are dropped instead of joining the new view (#24).
   let gen = 0;
-  const blobs = new Map(); // name -> { name, size, modified, resource, state, count, el }
-  let nextMarker = '';
-  let records = []; // { r, key, time, text }
+  let aborter = new AbortController(); // cancels the requests of this gen
+  let connecting = false;
+  let filledAccount = ''; // account name taken from a pasted URL, not typed
+  const blobs = new Map(); // name -> entry, what the list shows
+  // Entries whose records are (being) loaded. They outlive a new listing, so
+  // listing a blob again finds its records and a reload replaces them (#33).
+  const loaded = new Map();
+  let dataContainer = ''; // the container both maps belong to
+  // The listing on screen: Next page continues this one, whatever the fields
+  // say by then. Starting another aborts it and drops its late answer.
+  let listing = null; // { container, prefix, size, marker, busy, aborter }
+  let activeLoads = 0;
+  let records = []; // { r, key, time, text, open }
   const resources = new Map(); // key -> { info, count }
-  let lastConnectMsg = null; // [key, ...args] so the message follows a language switch
-
-  class AzError extends Error {
-    constructor(kind, status, code, detail) { super(kind); this.kind = kind; this.status = status; this.code = code; this.detail = detail; }
-  }
 
   function blobUrl(c, path, params) {
     const u = new URL('https://' + c.account + '.blob.core.windows.net/');
@@ -569,18 +723,17 @@
   // A blob path keeps its slashes; every segment is percent-encoded on its own.
   const encodePath = p => p.split('/').map(encodeURIComponent).join('/');
 
-  async function azGet(path, params, c = conn) {
-    if (!c) throw new AzError('network');
+  async function azFetch(path, params, c, signal) {
     let res;
     try {
       // No custom headers, so the browser sends a simple CORS request; the
       // URL (with the token) is never shown or logged.
-      res = await fetch(blobUrl(c, path, params), { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
+      res = await fetch(blobUrl(c, path, params), { signal, cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
     } catch (e) {
       throw new AzError('network');
     }
-    const body = await res.text();
     if (!res.ok) {
+      const body = await res.text().catch(() => '');
       let code = '', detail = '';
       try {
         const doc = new DOMParser().parseFromString(body, 'application/xml');
@@ -590,66 +743,135 @@
       } catch (e) {}
       throw new AzError('azure', res.status, code, detail);
     }
-    return body;
+    return res;
+  }
+  async function azList(path, params, c, signal) {
+    const res = await azFetch(path, params, c, signal);
+    let body;
+    try { body = await res.text(); } catch (e) { throw new AzError('network'); }
+    try { return parseBlobList(body); } catch (e) { throw new AzError('answer'); }
+  }
+  async function azRecords(path, c, signal) {
+    const res = await azFetch(path, null, c, signal);
+    const parser = recordParser();
+    if (res.body) {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      for (;;) {
+        let step;
+        try { step = await reader.read(); } catch (e) { throw new AzError('network'); }
+        if (step.done) break;
+        parser.push(decoder.decode(step.value, { stream: true }));
+      }
+      parser.push(decoder.decode());
+    }
+    return parser.end();
   }
 
   function errorText(err) {
     if (!(err instanceof AzError)) return t('errNetwork');
     if (err.kind === 'network') return t('errNetwork');
+    if (err.kind === 'tooBig') return t('errTooBig');
+    if (err.kind === 'answer') return t('errAnswer');
     if (err.code === 'AuthorizationResourceTypeMismatch') return t('errType');
     if (err.code === 'AuthenticationFailed') return t('errAuth');
     if (err.code === 'AuthorizationPermissionMismatch') return t('errPerm');
     return t('errAzure')(err.status, err.code || '', err.detail || '');
   }
 
-  function setMsg(el, text, isError) {
-    el.textContent = text || '';
-    el.classList.toggle('error', !!isError);
+  // Messages are kept as functions, so they follow a language switch.
+  const messages = new Map(); // element id -> function
+  function setMsg(id, text, isError) {
+    messages.set(id, text || (() => ''));
+    $(id).textContent = messages.get(id)();
+    $(id).classList.toggle('error', !!isError);
+  }
+
+  // Not `disabled`: the browser drops focus from a disabled button (#31). The
+  // click handlers check isOff themselves.
+  function setOff(btn, off) { if (off) btn.setAttribute('aria-disabled', 'true'); else btn.removeAttribute('aria-disabled'); }
+  const isOff = btn => btn.getAttribute('aria-disabled') === 'true';
+  // Moves focus on only if it is in `from` or already lost, so it is never
+  // taken from someone who has moved elsewhere in the meantime.
+  function focusFrom(from, to) {
+    const a = document.activeElement;
+    if (!a || a === document.body || from.contains(a)) to.focus();
+  }
+  function hideButton(btn, next) {
+    const had = document.activeElement === btn;
+    btn.hidden = true;
+    if (had) next.focus();
+  }
+
+  function failConnect(text, focusId, invalid) {
+    for (const id of ['account', 'sas']) $(id).toggleAttribute('aria-invalid', false);
+    for (const id of invalid) $(id).setAttribute('aria-invalid', 'true');
+    setMsg('connectMsg', text, true);
+    focusFrom($('connectCard'), $(focusId));
   }
 
   async function connect() {
+    if (connecting || conn) return;
     const parsed = parseSasInput($('sas').value);
-    const account = ($('account').value.trim().toLowerCase() || parsed.account);
-    const msg = $('connectMsg');
-    if (parsed.account && !$('account').value.trim()) $('account').value = parsed.account;
-    if (!ACCOUNT_RE.test(account)) return setMsg(msg, t('errAccount'), true);
-    if (!/(^|&)sig=/.test(parsed.sas)) return setMsg(msg, t('errSas'), true);
+    const typed = $('account').value.trim().toLowerCase();
+    // A name filled in from an earlier URL gives way to the next URL.
+    const own = typed === filledAccount ? '' : typed;
+    if (parsed.error) return failConnect(() => { const s = t(parsed.error); return typeof s === 'function' ? s(parsed.host) : s; }, 'sas', ['sas']);
+    if (own.endsWith('-secondary')) return failConnect(() => t('errSecondary'), 'account', ['account']);
+    if (parsed.account && own && own !== parsed.account) {
+      return failConnect(() => t('errMismatch')(own, parsed.account), 'account', ['account', 'sas']);
+    }
+    const account = parsed.account || typed;
+    if (!ACCOUNT_RE.test(account)) return failConnect(() => t('errAccount'), 'account', ['account']);
+    if (parsed.account && !own) $('account').value = filledAccount = parsed.account;
+    if (!/(^|&)sig=[^&]/.test(parsed.sas)) return failConnect(() => t('errSas'), 'sas', ['sas']);
+    for (const id of ['account', 'sas']) $(id).removeAttribute('aria-invalid');
     // The SAS field is emptied as soon as the token is taken, so the value is
     // not left in the DOM where an extension or a screenshot could pick it up.
     $('sas').value = '';
-    conn = { account, sas: parsed.sas };
-    setMsg(msg, t('checking'));
-    $('connect').disabled = true;
+    const c = { account, sas: parsed.sas };
+    connecting = true;
+    setMsg('connectMsg', () => t('checking'));
+    setOff($('connect'), true);
     resetData();
     const sel = $('containerSel');
     sel.replaceChildren();
-    let names = [];
+    const names = [];
     const q = new URLSearchParams(parsed.sas);
     // A container (service) SAS, or an account SAS without the Service type,
     // cannot list containers, and Azure answers that with the same 403 as a
     // wrong signature. So the listing is only tried when the token allows it,
     // and any error from it means the token or the account is wrong (#22).
     const canList = !q.has('sr') && (!q.has('srt') || q.get('srt').includes('s'));
+    let done;
     try {
       if (canList) {
-        names = parseBlobList(await azGet('', { comp: 'list', maxresults: '500' })).containers;
-        lastConnectMsg = ['connected', names.length];
+        for (let marker = ''; ;) {
+          const params = { comp: 'list', maxresults: '500' };
+          if (marker) params.marker = marker;
+          const out = await azList('', params, c);
+          names.push(...out.containers);
+          if (!out.next || out.next === marker) break;
+          marker = out.next;
+        }
+        done = () => t('connected')(num(names.length));
       } else {
         // Checked here instead of at the first listing, so a wrong token
         // still fails on Connect rather than later.
-        if (parsed.container) await azGet(encodePath(parsed.container), { restype: 'container', comp: 'list', maxresults: '1' });
-        lastConnectMsg = [parsed.container ? 'connectedContainer' : 'noContainers'];
+        if (parsed.container) await azList(encodePath(parsed.container), { restype: 'container', comp: 'list', maxresults: '1' }, c);
+        done = parsed.container ? () => t('connectedContainer') : null;
       }
     } catch (err) {
-      if (err instanceof AzError && err.code === 'AuthorizationResourceTypeMismatch') {
-        lastConnectMsg = ['noContainers'];
-      } else {
-        conn = null;
-        $('connect').disabled = false;
-        lastConnectMsg = null;
-        return setMsg(msg, errorText(err), true);
+      if (!(err instanceof AzError) || err.code !== 'AuthorizationResourceTypeMismatch') {
+        connecting = false;
+        setOff($('connect'), false);
+        // The token has to be pasted again, so its field is next. A request
+        // that never arrived says nothing about whether the token is valid.
+        return failConnect(() => errorText(err), 'sas', err.kind === 'azure' ? ['sas'] : []);
       }
     }
+    connecting = false;
+    conn = c;
     // Resource-log containers first: they are what this tool reads.
     names.sort((a, b) => (b.startsWith('insights-') - a.startsWith('insights-')) || a.localeCompare(b));
     for (const n of names) sel.append(new Option(n, n));
@@ -659,48 +881,53 @@
       sel.value = parsed.container;
     } else if (!names.length) sel.value = '';
     syncContainerInput();
-    showConnectMsg();
-    $('connect').disabled = false;
+    setMsg('connectMsg', done || (() => t('noContainers')), !done);
+    $('browseCard').hidden = false;
+    focusFrom($('connectCard'), sel.value ? sel : $('containerName'));
+    setOff($('connect'), false);
     $('connect').hidden = true;
     $('disconnect').hidden = false;
     $('account').disabled = $('sas').disabled = true;
-    $('browseCard').hidden = false;
     postTitle();
-  }
-
-  function showConnectMsg() {
-    if (!lastConnectMsg) return setMsg($('connectMsg'), '');
-    const [key, ...args] = lastConnectMsg;
-    const s = t(key);
-    setMsg($('connectMsg'), typeof s === 'function' ? s(...args.map(num)) : s, key === 'noContainers');
+    postDirty();
   }
 
   function disconnect() {
     conn = null;
-    lastConnectMsg = null;
     $('sas').value = '';
     $('account').disabled = $('sas').disabled = false;
     $('connect').hidden = false;
-    $('disconnect').hidden = true;
+    hideButton($('disconnect'), $('account'));
     $('browseCard').hidden = true;
     $('containerSel').replaceChildren();
     resetData();
-    setMsg($('connectMsg'), '');
+    setMsg('connectMsg');
     postTitle();
+    postDirty();
   }
 
   function resetData() {
     gen++;
+    aborter.abort();
+    aborter = new AbortController();
+    listing?.aborter.abort();
+    listing = null;
+    activeLoads = 0;
     blobs.clear();
+    loaded.clear();
+    dataContainer = '';
     records = [];
     resources.clear();
-    nextMarker = '';
     activeResource = '';
     page = 0;
     $('blobs').replaceChildren();
+    // The buttons are freed here: whatever had turned them off is dropped.
+    setOff($('more'), false);
+    setOff($('loadAll'), false);
     $('more').hidden = $('loadAll').hidden = true;
     $('blobCount').textContent = '';
-    setMsg($('browseMsg'), '');
+    setMsg('browseMsg');
+    $('containerName').removeAttribute('aria-invalid');
     $('logsCard').hidden = true;
   }
 
@@ -712,56 +939,94 @@
     const v = $('containerSel').value || $('containerName').value.trim();
     return CONTAINER_RE.test(v) ? v : '';
   }
+  // Blobs and records of one container never stay on screen under another's name.
+  function containerChanged() {
+    syncContainerInput();
+    if (dataContainer && currentContainer() !== dataContainer) resetData();
+    postTitle();
+  }
 
   // ---- Blob listing, one page at a time ----
 
   async function listBlobs(append) {
-    const container = currentContainer();
-    const msg = $('browseMsg');
-    if (!container) return setMsg(msg, t('errContainer'), true);
-    if (!append) {
+    if (!conn) return;
+    if (append) {
+      if (!listing || listing.busy || !listing.marker) return;
+    } else {
+      const container = currentContainer();
+      $('containerName').toggleAttribute('aria-invalid', false);
+      if (!container) {
+        $('containerName').setAttribute('aria-invalid', 'true');
+        setMsg('browseMsg', () => t('errContainer'), true);
+        return focusFrom($('browseCard'), $('containerName'));
+      }
+      if (dataContainer !== container) resetData();
+      dataContainer = container;
+      listing?.aborter.abort();
+      listing = { container, prefix: $('prefix').value.trim(), size: $('pageSize').value, marker: '', aborter: new AbortController() };
       blobs.clear();
-      nextMarker = '';
       $('blobs').replaceChildren();
+      updateBlobCount();
     }
-    const params = { restype: 'container', comp: 'list', maxresults: $('pageSize').value };
-    const prefix = $('prefix').value.trim();
-    if (prefix) params.prefix = prefix;
-    if (append && nextMarker) params.marker = nextMarker;
-    setMsg(msg, t('listing'));
-    $('list').disabled = $('more').disabled = true;
-    const g = gen;
+    const l = listing;
+    const params = { restype: 'container', comp: 'list', maxresults: l.size };
+    if (l.prefix) params.prefix = l.prefix;
+    if (l.marker) params.marker = l.marker;
+    l.busy = true;
+    setMsg('browseMsg', () => t('listing'));
+    setOff($('more'), true);
+    let firstNew = null;
     try {
-      const out = parseBlobList(await azGet(encodePath(container), params));
-      if (g !== gen) return;
-      nextMarker = out.next;
+      const out = await azList(encodePath(l.container), params, conn, l.aborter.signal);
+      if (l !== listing) return;
+      l.marker = out.next;
       for (const b of out.blobs) {
         if (blobs.has(b.name)) continue;
-        const entry = { ...b, container, resource: resourceFromPath(b.name), state: 'listed', count: 0, bad: 0 };
+        let entry = loaded.get(b.name);
+        if (entry) {
+          Object.assign(entry, b);
+          // The current hour's blob grows until the hour ends.
+          if (entry.state === 'loaded' && entry.version !== versionOf(entry)) entry.state = 'changed';
+        } else {
+          entry = { ...b, container: l.container, resource: resourceFromPath(b.name), state: 'listed', recs: [], bad: 0, version: '', agreed: false };
+        }
         blobs.set(b.name, entry);
         $('blobs').append(blobRow(entry));
+        firstNew ||= entry;
       }
-      setMsg(msg, blobs.size ? '' : t('noBlobs'));
+      setMsg('browseMsg', blobs.size ? null : () => t('noBlobs'));
     } catch (err) {
-      setMsg(msg, errorText(err), true);
+      if (l !== listing) return;
+      setMsg('browseMsg', () => errorText(err), true);
     }
-    $('list').disabled = $('more').disabled = false;
-    updateBlobCount();
+    l.busy = false;
+    setOff($('more'), false);
+    updateBlobCount(firstNew);
     postTitle();
   }
 
-  function updateBlobCount() {
-    $('blobCount').textContent = blobs.size ? t('blobCount')(num(blobs.size), !!nextMarker) : '';
-    $('more').hidden = !nextMarker;
-    $('loadAll').hidden = ![...blobs.values()].some(b => b.state === 'listed' || b.state === 'error');
+  const LARGE = 100 * 1048576;
+  const versionOf = b => b.size + ' ' + b.modified;
+  const canLoad = b => b.state === 'listed' || b.state === 'error' || b.state === 'changed';
+  const needsConsent = b => b.size >= LARGE && !b.agreed;
+
+  function updateBlobCount(firstNew) {
+    const more = !!listing?.marker;
+    $('blobCount').textContent = blobs.size ? t('blobCount')(num(blobs.size), more) : '';
+    if (more) $('more').hidden = false;
+    else hideButton($('more'), firstNew ? firstNew.el.btn : $('list'));
+    if ([...blobs.values()].some(b => b.state === 'loading' || (canLoad(b) && !needsConsent(b)))) $('loadAll').hidden = false;
+    else hideButton($('loadAll'), $('logsCard').hidden ? $('list') : $('logsTitle'));
   }
 
   const fmtSize = n => n < 1024 ? num(n) + ' B' : n < 1048576 ? num(Math.round(n / 1024)) + ' KB' : num((n / 1048576).toFixed(1)) + ' MB';
 
+  let rowId = 0;
   function blobRow(entry) {
     const li = document.createElement('li');
     const name = document.createElement('span');
     name.className = 'name mono ltr';
+    name.id = 'blob' + (++rowId);
     // The long resourceId prefix is shown once per resource below; here the
     // part after it (the date path) tells blobs of one resource apart.
     const res = entry.resource ? parseResourceId(entry.resource) : null;
@@ -780,7 +1045,8 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'small';
-    btn.addEventListener('click', () => loadBlobs([entry]));
+    btn.setAttribute('aria-describedby', name.id); // a list of plain "Load" buttons says nothing
+    btn.addEventListener('click', () => loadOne(entry));
     li.append(name, meta, state, btn);
     entry.el = { state, btn };
     paintBlob(entry);
@@ -788,67 +1054,101 @@
   }
   function paintBlob(entry) {
     const { state, btn } = entry.el;
-    btn.textContent = t('load');
-    btn.hidden = entry.state === 'loaded' || entry.state === 'loading';
+    // The button stays in place in every state, so focus stays on it too.
+    btn.textContent = entry.asked && !entry.agreed ? t('loadAnyway') : entry.version ? t('reload') : t('load');
+    setOff(btn, entry.state === 'loading');
+    const has = entry.version ? t('loadedState')(num(entry.recs.length)) + (entry.bad ? ' · ' + t('badLines')(num(entry.bad)) : '') : '';
     state.classList.toggle('error', entry.state === 'error');
-    state.textContent = entry.state === 'loaded'
-      ? t('loadedState')(num(entry.count)) + (entry.bad ? ' · ' + t('badLines')(num(entry.bad)) : '')
-      : entry.state === 'loading' ? '…' : entry.state === 'error' ? t('failed') : '';
-    if (entry.state === 'error' && entry.error) state.title = entry.error;
+    state.textContent = entry.state === 'loading' ? '…' : entry.state === 'error' ? t('failed')
+      : entry.state === 'changed' ? has + ' · ' + t('changed') : has;
+    state.title = entry.state === 'error' ? errorText(entry.error) : '';
+  }
+
+  function loadOne(entry) {
+    if (entry.state === 'loading') return;
+    if (needsConsent(entry)) {
+      if (!entry.asked) {
+        entry.asked = true;
+        paintBlob(entry);
+        return setMsg('browseMsg', () => t('largeWarn')(fmtSize(entry.size)));
+      }
+      entry.agreed = true;
+    }
+    loadBlobs([entry]);
+  }
+  function loadAll() {
+    if (isOff($('loadAll'))) return;
+    const todo = [...blobs.values()].filter(canLoad);
+    loadBlobs(todo.filter(b => !needsConsent(b)), todo.filter(needsConsent).length);
   }
 
   // Blobs load on demand, four at a time, instead of every blob at once as
   // the 2023 version did, which froze the tab on a busy account.
-  async function loadBlobs(list) {
-    const todo = list.filter(b => b.state === 'listed' || b.state === 'error');
+  async function loadBlobs(todo, leftOut = 0) {
     if (!todo.length || !conn) return;
-    const c = conn, g = gen;
+    const c = conn, g = gen, signal = aborter.signal;
     let done = 0;
-    const msg = $('browseMsg');
-    setMsg(msg, t('loading')(num(0), num(todo.length)));
-    $('loadAll').disabled = true;
+    const progress = () => { const d = done; setMsg('browseMsg', () => t('loading')(num(d), num(todo.length))); };
+    activeLoads++;
+    setOff($('loadAll'), true);
+    // Marked before the first request, so a second click cannot queue them again.
+    for (const entry of todo) { entry.state = 'loading'; loaded.set(entry.name, entry); paintBlob(entry); }
+    progress();
     const queue = [...todo];
     async function worker() {
       while (queue.length && g === gen) {
         const entry = queue.shift();
-        entry.state = 'loading';
-        paintBlob(entry);
+        const version = versionOf(entry);
         try {
-          const body = await azGet(encodePath(entry.container) + '/' + encodePath(entry.name), null, c);
+          const out = await azRecords(encodePath(entry.container) + '/' + encodePath(entry.name), c, signal);
           if (g !== gen) return;
-          const out = parseRecords(body);
-          addRecords(out.records, entry);
-          entry.count = out.records.length;
+          setRecords(entry, out.records);
           entry.bad = out.bad;
-          entry.state = 'loaded';
+          entry.version = version;
+          entry.state = version === versionOf(entry) ? 'loaded' : 'changed';
         } catch (err) {
           if (g !== gen) return;
+          // Records of an earlier load stay; only the refresh failed.
           entry.state = 'error';
-          entry.error = errorText(err);
+          entry.error = err;
         }
         paintBlob(entry);
-        setMsg(msg, t('loading')(num(++done), num(todo.length)));
+        done++;
+        progress();
       }
     }
     await Promise.all(Array.from({ length: Math.min(4, todo.length) }, worker));
     if (g !== gen) return;
     const failed = todo.find(b => b.state === 'error');
-    setMsg(msg, failed ? failed.error : '', !!failed);
-    $('loadAll').disabled = false;
-    updateBlobCount();
+    setMsg('browseMsg', failed ? () => errorText(failed.error) : leftOut ? () => t('largeLeft')(num(leftOut)) : null, !!failed);
+    if (!--activeLoads) setOff($('loadAll'), false);
+    collectRecords();
     renderLogs();
+    updateBlobCount();
   }
 
-  function addRecords(list, entry) {
-    for (const r of list) {
+  // Replaces the blob's records, so loading it again never doubles them (#33).
+  function setRecords(entry, list) {
+    const open = new Set(entry.recs.filter(x => x.open).map(x => JSON.stringify(x.r)));
+    entry.recs = list.map(r => {
       // The record's own resourceId wins; the blob path is the fallback.
-      const id = field(r, 'resourceId', 'ResourceId') || entry.resource || '(unknown)';
-      const key = id.toUpperCase();
-      if (!resources.has(key)) resources.set(key, { info: parseResourceId(id), count: 0 });
-      resources.get(key).count++;
-      const time = Date.parse(field(r, 'time', 'TimeGenerated', 'timeStamp')) || 0;
-      records.push({ r, key, time, text: JSON.stringify(r).toLowerCase() });
+      const id = field(r, 'resourceId', 'ResourceId') || entry.resource || field(r, 'ownerAccountName') || '(unknown)';
+      const json = JSON.stringify(r);
+      return { r, id, key: id.toUpperCase(), time: parseTime(timeOf(r)) || 0, text: unescapeJson(json).toLowerCase(), open: open.has(json) };
+    });
+  }
+  function collectRecords() {
+    records = [];
+    resources.clear();
+    for (const { recs } of loaded.values()) {
+      for (const x of recs) {
+        records.push(x);
+        if (!resources.has(x.key)) resources.set(x.key, { info: parseResourceId(x.id), count: 0 });
+        resources.get(x.key).count++;
+      }
     }
+    records.sort((a, b) => b.time - a.time);
+    if (!resources.has(activeResource)) activeResource = '';
   }
 
   // ---- Records: grouping by resource, filters and paging ----
@@ -866,7 +1166,7 @@
 
   function renderLogs() {
     if (!records.length) {
-      $('logsCard').hidden = blobs.size === 0 || ![...blobs.values()].some(b => b.state === 'loaded');
+      $('logsCard').hidden = ![...loaded.values()].some(b => b.version);
       if (!$('logsCard').hidden) {
         $('resources').replaceChildren();
         $('recordCount').textContent = t('noRecords');
@@ -876,14 +1176,18 @@
       return;
     }
     $('logsCard').hidden = false;
-    records.sort((a, b) => b.time - a.time);
 
+    // The chips and rows are rebuilt below; whichever has focus gets it back.
+    const focused = document.activeElement;
+    const focusedChip = focused?.closest('.res-chip')?.dataset.key;
+    const focusedRow = rowRecord.get(focused?.closest('#records li'));
     const box = $('resources');
     box.replaceChildren();
     const chip = (key, title, sub, count) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'res-chip';
+      b.dataset.key = key;
       b.setAttribute('aria-pressed', String(activeResource === key));
       const n = document.createElement('span');
       n.className = 'name ltr';
@@ -898,6 +1202,7 @@
       }
       b.addEventListener('click', () => { activeResource = key; page = 0; renderLogs(); });
       box.append(b);
+      if (focusedChip === key) b.focus({ preventScroll: true });
     };
     chip('', t('allResources'), '', records.length);
     for (const [key, { info, count }] of [...resources].sort((a, b) => b[1].count - a[1].count)) {
@@ -915,35 +1220,42 @@
     fillSelect($('fOperation'), ops);
     fillSelect($('fLevel'), lvls);
 
-    const q = $('q').value.trim().toLowerCase();
+    // Also tried unescaped, for text copied out of the JSON shown below.
+    const q = $('q').value.trim().toLowerCase(), q2 = unescapeJson(q);
     const fc = $('fCategory').value, fo = $('fOperation').value, fl = $('fLevel').value;
     const shown = inRes.filter(({ r, text }) =>
       (!fc || field(r, 'category', 'Category') === fc) &&
       (!fo || field(r, 'operationName', 'OperationName') === fo) &&
       (!fl || levelOf(r) === fl) &&
-      (!q || text.includes(q)));
+      (!q || text.includes(q) || text.includes(q2)));
 
     const pages = Math.max(1, Math.ceil(shown.length / PAGE));
     page = Math.min(page, pages - 1);
     $('recordCount').textContent = shown.length ? t('recordCount')(num(shown.length), num(records.length)) : t('noMatch');
     const list = $('records');
     list.replaceChildren();
-    for (const x of shown.slice(page * PAGE, page * PAGE + PAGE)) list.append(recordRow(x));
+    for (const x of shown.slice(page * PAGE, page * PAGE + PAGE)) {
+      const li = recordRow(x);
+      list.append(li);
+      if (x === focusedRow) li.querySelector('summary').focus({ preventScroll: true });
+    }
     $('pager').hidden = pages < 2;
     $('pageInfo').textContent = t('pageInfo')(num(page + 1), num(pages));
-    $('prev').disabled = page === 0;
-    $('next').disabled = page >= pages - 1;
+    setOff($('prev'), page === 0);
+    setOff($('next'), page >= pages - 1);
   }
 
   // Log content is untrusted text: it is only ever set with textContent.
-  function recordRow({ r, key }) {
+  const rowRecord = new WeakMap(); // li -> record
+  function recordRow(x) {
+    const { r, key } = x;
     const li = document.createElement('li');
+    rowRecord.set(li, x);
     const d = document.createElement('details');
     const s = document.createElement('summary');
     s.className = 'ltr';
     const span = (cls, text) => { const e = document.createElement('span'); e.className = cls; e.textContent = text; return e; };
-    const time = field(r, 'time', 'TimeGenerated', 'timeStamp');
-    s.append(span('time mono', time ? time.replace('T', ' ').slice(0, 19) + ' UTC' : '—'));
+    s.append(span('time mono', formatTime(timeOf(r))));
     if (!activeResource) s.append(span('res', resources.get(key)?.info.name || ''));
     s.append(span('cat', field(r, 'category', 'Category')));
     s.append(span('op', field(r, 'operationName', 'OperationName')));
@@ -955,13 +1267,18 @@
     d.append(s);
     // The JSON is only built when a row is opened: a page of 100 big records
     // would otherwise stringify megabytes up front.
-    d.addEventListener('toggle', () => {
-      if (d.open && !d.querySelector('pre')) {
-        const pre = document.createElement('pre');
-        pre.textContent = JSON.stringify(r, null, 2);
-        d.append(pre);
-      }
-    });
+    const fill = () => {
+      if (d.querySelector('pre')) return;
+      const pre = document.createElement('pre');
+      pre.textContent = JSON.stringify(r, null, 2);
+      pre.tabIndex = 0; // it scrolls, so the keyboard must reach it
+      pre.setAttribute('role', 'group');
+      pre.setAttribute('aria-label', t('jsonLabel'));
+      d.append(pre);
+    };
+    if (x.open) { d.open = true; fill(); }
+    // `isConnected`: a row replaced by a new render must not write its state.
+    d.addEventListener('toggle', () => { if (li.isConnected) { x.open = d.open; if (d.open) fill(); } });
     li.append(d);
     return li;
   }
@@ -975,6 +1292,14 @@
     if (!embedded) return;
     const title = conn ? [conn.account, currentContainer()].filter(Boolean).join(' / ') : '';
     window.parent.postMessage({ type: 'tools:title', title }, location.protocol === 'file:' ? '*' : location.origin);
+  }
+  // Lets the tab bar warn before it closes a tab that holds something. Records
+  // only exist while connected, so the connection covers both.
+  let dirty = false;
+  function postDirty() {
+    if (!embedded || dirty === !!conn) return;
+    dirty = !!conn;
+    window.parent.postMessage({ type: 'tools:dirty', dirty }, location.protocol === 'file:' ? '*' : location.origin);
   }
 
   function fillHelp() {
@@ -998,7 +1323,7 @@
     langToggle.lang = lang === 'fa' ? 'en' : 'fa';
     const manual = [...$('containerSel').options].find(o => o.value === '');
     if (manual) manual.textContent = t('typeContainer');
-    showConnectMsg();
+    for (const [id, text] of messages) $(id).textContent = text();
     for (const b of blobs.values()) if (b.el) paintBlob(b);
     updateBlobCount();
     renderLogs();
@@ -1006,7 +1331,15 @@
   function setLang(next, remember) {
     if (next !== 'fa' && next !== 'en') return;
     lang = next;
-    if (remember) try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
+    if (remember) {
+      try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
+      // ?lang= beats the stored choice, so a reload would undo the switch.
+      const u = new URL(location.href);
+      if (u.searchParams.has('lang')) {
+        u.searchParams.set('lang', lang);
+        try { history.replaceState(history.state, '', u); } catch (e) {}
+      }
+    }
     applyLang();
   }
   $('langToggle').addEventListener('click', () => setLang(lang === 'fa' ? 'en' : 'fa', true));
@@ -1022,19 +1355,20 @@
 
   $('connect').addEventListener('click', connect);
   for (const id of ['account', 'sas']) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') connect(); });
+  for (const id of ['account', 'sas', 'containerName']) $(id).addEventListener('input', () => $(id).removeAttribute('aria-invalid'));
   $('disconnect').addEventListener('click', disconnect);
-  $('containerSel').addEventListener('change', () => { syncContainerInput(); postTitle(); });
-  $('containerName').addEventListener('change', postTitle);
+  $('containerSel').addEventListener('change', containerChanged);
+  $('containerName').addEventListener('change', containerChanged);
   $('list').addEventListener('click', () => listBlobs(false));
-  $('prefix').addEventListener('keydown', e => { if (e.key === 'Enter') listBlobs(false); });
+  for (const id of ['prefix', 'containerName']) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') listBlobs(false); });
   $('more').addEventListener('click', () => listBlobs(true));
-  $('loadAll').addEventListener('click', () => loadBlobs([...blobs.values()]));
+  $('loadAll').addEventListener('click', loadAll);
   $('q').addEventListener('input', () => { page = 0; renderLogs(); });
   for (const id of ['fCategory', 'fOperation', 'fLevel']) $(id).addEventListener('change', () => { page = 0; renderLogs(); });
-  $('prev').addEventListener('click', () => { page--; renderLogs(); $('logsCard').scrollIntoView({ block: 'start' }); });
-  $('next').addEventListener('click', () => { page++; renderLogs(); $('logsCard').scrollIntoView({ block: 'start' }); });
+  $('prev').addEventListener('click', () => { if (isOff($('prev'))) return; page--; renderLogs(); $('logsCard').scrollIntoView({ block: 'start' }); });
+  $('next').addEventListener('click', () => { if (isOff($('next'))) return; page++; renderLogs(); $('logsCard').scrollIntoView({ block: 'start' }); });
 
-  window.azureLogs = { parseSasInput, resourceFromPath, parseResourceId, parseBlobList, parseRecords };
+  window.azureLogs = { parseSasInput, resourceFromPath, parseResourceId, parseBlobList, parseRecords, formatTime };
 
   fillHelp();
   applyLang();
