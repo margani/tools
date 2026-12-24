@@ -108,7 +108,7 @@ async function mockCdn(page) {
   const browser = await chromium.launch();
 
   async function open(url, opts = {}) {
-    const context = await browser.newContext({ viewport: { width: opts.width || 1280, height: 900 }, colorScheme: opts.scheme || 'light' });
+    const context = await browser.newContext({ viewport: { width: opts.width || 1280, height: 900 }, colorScheme: opts.scheme || 'light', timezoneId: opts.tz });
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', e => errors.push(String(e)));
@@ -903,7 +903,7 @@ async function mockCdn(page) {
     const context = await browser.newContext();
     const page = await context.newPage();
     await page.goto(other + '/index.html');
-    for (const tool of ['pwd-gen', 'azure-logs', 'reader']) {
+    for (const tool of ['pwd-gen', 'azure-logs', 'reader', 'time']) {
       const res = await page.evaluate(async src => {
         const f = document.createElement('iframe');
         f.src = src;
@@ -1316,7 +1316,7 @@ async function mockCdn(page) {
   });
 
   // ---------- shared: languages, layout, tabs ----------
-  for (const tool of ['pwd-gen', 'azure-logs', 'reader']) {
+  for (const tool of ['pwd-gen', 'azure-logs', 'reader', 'time']) {
     for (const width of [1280, 390]) {
       for (const l of ['fa', 'en']) {
         test(tool + ' ' + l + ' at ' + width + 'px: direction, strings, no horizontal scroll', async () => {
@@ -1609,8 +1609,317 @@ async function mockCdn(page) {
     assert(!lines.includes('_headers'), 'Cloudflare needs _headers');
   });
 
+  // ---------- time ----------
+  // Known days, Nowruz and leap years (1399, 1403 and 1408 have 30 Esfand) included.
+  const JALALI_DAYS = [
+    ['1979-02-11', '1357/11/22'], ['2000-01-01', '1378/10/11'], ['2000-03-20', '1379/01/01'],
+    ['2020-03-20', '1399/01/01'], ['2021-03-20', '1399/12/30'], ['2021-03-21', '1400/01/01'],
+    ['2024-03-19', '1402/12/29'], ['2024-03-20', '1403/01/01'], ['2025-03-20', '1403/12/30'],
+    ['2025-03-21', '1404/01/01'], ['2026-03-20', '1404/12/29'], ['2026-03-21', '1405/01/01'],
+    ['2030-03-20', '1408/12/30'], ['2025-12-24', '1404/10/03'],
+  ];
+  const openTime = (opts = {}) => open('/time/index.html?lang=' + (opts.lang || 'en'), opts);
+  const timeValue = (page, id) => page.textContent('#v-' + id);
+
+  test('time reads every accepted form and says how', async () => {
+    const page = await openTime();
+    const T = '2025-12-24T10:00:00.000Z';
+    const cases = [
+      ['1766570400', T, 'Unix seconds'], ['۱۷۶۶۵۷۰۴۰۰', T, 'Unix seconds'], ['١٧٦٦٥٧٠٤٠٠', T, 'Unix seconds'],
+      ['1766570400.25', '2025-12-24T10:00:00.250Z', 'Unix seconds'], ['-1', '1969-12-31T23:59:59.000Z', 'Unix seconds'],
+      ['-1.5', '1969-12-31T23:59:58.500Z', 'Unix seconds'], ['0', '1970-01-01T00:00:00.000Z', 'Unix seconds'],
+      ['1766570400123', '2025-12-24T10:00:00.123Z', 'Unix milliseconds'],
+      ['1766570400123456', '2025-12-24T10:00:00.123Z', 'Unix microseconds'],
+      ['1766570400123456789', '2025-12-24T10:00:00.123Z', 'Unix nanoseconds'],
+      ['639021672000000000', T, '.NET ticks'], ['621355967999999999', '1969-12-31T23:59:59.999Z', '.NET ticks'],
+      ['/Date(1766570400000+0330)/', T, '.NET JSON date'], ['"\\/Date(1766570400000)\\/"', T, '.NET JSON date'],
+      [' "2025-12-24T10:00:00.1234567Z", ', '2025-12-24T10:00:00.123Z', 'ISO 8601'],
+      ['2025-12-24T13:30:00+03:30', T, 'time zone written'], ['2025-12-24 13:30:00.0000000 +03:30', T, 'time zone written'],
+      ['2025-12-24T05:00:00-0500', T, 'time zone written'], ['20251224T100000Z', T, 'ISO 8601'],
+      ['2025-12-24 10:00', T, 'in UTC'], ['2025-12-24', '2025-12-24T00:00:00.000Z', 'in UTC'],
+      ['0001-01-01T00:00:00', '0001-01-01T00:00:00.000Z', 'ISO 8601'],
+      ['12/24/2025 10:00:00 AM', T, 'month/day/year'], ['12/24/2025, 10:00:00.000\u202fAM', T, 'month/day/year'],
+      ['2/11/2025 12:00:00 AM', '2025-02-11T00:00:00.000Z', 'month/day/year'], ['24/12/2025 10:00:00', T, 'day/month/year'],
+      ['Wed, 24 Dec 2025 10:00:00 GMT', T, 'month’s name'],
+      ['1404/10/03 13:30', T, 'Jalali date, in Tehran time'], ['۱۴۰۴-۱۰-۰۳ ۱۳:۳۰:۰۰', T, 'Jalali date, in Tehran time'],
+      ['چهارشنبه ۳ دی ۱۴۰۴ ساعت ۱۳:۳۰', T, 'Jalali date'], ['1404/10/03 10:00Z', T, 'time zone written'],
+      ['۳ د\u064a ۱۴۰۴، ۱۳:۳۰', T, 'Jalali date'],
+    ];
+    for (const [text, want, how] of cases) {
+      await page.fill('#input', text);
+      const reading = await page.textContent('#reading');
+      eq(await page.getAttribute('#input', 'aria-invalid'), 'false', text + ' (' + reading + ')');
+      eq(await timeValue(page, 'utc'), want, text);
+      assert(reading.includes(how), text + ' was read as: ' + reading);
+    }
+    await page.fill('#input', '2025-12-24T10:00:00.1234567Z');
+    assert(/dropped/.test(await page.textContent('#reading')), 'dropped digits not mentioned');
+    eq(realErrors(page).join(), '', 'page errors');
+    await page.__ctx.close();
+  });
+
+  test('time refuses what is not a time, and hides the old result', async () => {
+    const page = await openTime();
+    for (const [text, why] of [['hello', 'cannot be read'], ['2025-13-01', 'Gregorian'], ['2025-02-29', 'Gregorian'], ['1404/12/30', 'Jalali'],
+      ['1404/07/31', 'Jalali'], ['1404/13/01', 'Jalali'], ['2025-12-24 25:00', 'time of day'], ['12/24/2025 13:00 PM', 'time of day'],
+      ['99999999999999999999999', 'range'], ['-99999999999', 'range'], ['24 Foo 2025', 'cannot be read'], ['2025-12-241:00', 'cannot be read']]) {
+      await page.fill('#input', '0');
+      eq(await page.isVisible('#results'), true, 'results before ' + text);
+      await page.fill('#input', text);
+      const msg = await page.textContent('#reading');
+      assert(msg.includes(why), text + ': ' + msg);
+      eq(await page.getAttribute('#input', 'aria-invalid'), 'true', text);
+      eq(await page.isVisible('#results'), false, 'results after ' + text);
+    }
+    await page.__ctx.close();
+  });
+
+  test('time converts Jalali both ways: known days, and every Nowruz of 1206-1498 against another algorithm', async () => {
+    const page = await openTime();
+    for (const [g, j] of JALALI_DAYS) {
+      await page.fill('#input', g + 'T00:00:00+03:30');
+      eq((await timeValue(page, 'tehran-jalaliRow')).slice(0, 10), j, g + ' in Jalali');
+      await page.fill('#input', j + ' 12:00Z');
+      eq((await timeValue(page, 'utc')).slice(0, 10), g, j + ' in Gregorian');
+    }
+    // Borkowski's break-year table: the day in March that starts a Jalali year.
+    const marchDay = jy => {
+      const breaks = [-61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181, 1210, 1635];
+      const div = (a, b) => Math.trunc(a / b);
+      let leapJ = -14, jp = breaks[0], jump;
+      for (const jm of breaks.slice(1)) {
+        jump = jm - jp;
+        if (jy < jm) break;
+        leapJ += div(jump, 33) * 8 + div(jump % 33, 4);
+        jp = jm;
+      }
+      const n = jy - jp, gy = jy + 621;
+      leapJ += div(n, 33) * 8 + div(n % 33 + 3, 4);
+      if (jump % 33 === 4 && jump - n === 4) leapJ++;
+      return 20 + leapJ - (div(gy, 4) - div((div(gy, 100) + 1) * 3, 4) - 150);
+    };
+    const years = Array.from({ length: 293 }, (_, i) => 1206 + i);
+    const got = await page.evaluate(ys => ys.map(y => {
+      const ms = timeTool.jalaliDay(y, 1, 1), last = timeTool.jalali(ms - 86400000);
+      return { day: new Date(ms).toISOString().slice(0, 10), last: last.y + '/' + last.m + '/' + last.d,
+        leap: timeTool.jalaliDay(y - 1, 12, 30) !== null };
+    }), years);
+    years.forEach((y, i) => {
+      eq(got[i].day, (y + 621) + '-03-' + marchDay(y), 'Nowruz ' + y);
+      eq(got[i].last, y - 1 + '/12/' + (got[i].leap ? 30 : 29), 'last day of ' + (y - 1));
+    });
+    await page.__ctx.close();
+  });
+
+  test('time knows Tehran before and after the end of DST in 2022', async () => {
+    const page = await openTime();
+    for (const [text, want, jalaliTime] of [
+      ['2021-07-01T00:00:00Z', '2021-07-01T04:30:00.000+04:30', '1400/04/10 04:30:00 +04:30'],
+      ['2022-03-21T20:29:59Z', '2022-03-21T23:59:59.000+03:30', '1401/01/01 23:59:59 +03:30'],
+      ['2022-03-21T20:30:00Z', '2022-03-22T01:00:00.000+04:30', '1401/01/02 01:00:00 +04:30'],
+      ['2022-09-21T19:29:59Z', '2022-09-21T23:59:59.000+04:30', '1401/06/30 23:59:59 +04:30'],
+      ['2022-09-21T19:30:00Z', '2022-09-21T23:00:00.000+03:30', '1401/06/30 23:00:00 +03:30'],
+      ['2023-07-01T00:00:00Z', '2023-07-01T03:30:00.000+03:30', '1402/04/10 03:30:00 +03:30'],
+      ['0001-01-01T00:00:00Z', '0001-01-01T03:25:44.000+03:25:44', null],
+    ]) {
+      await page.fill('#input', text);
+      eq(await timeValue(page, 'tehran-gregorian'), want, text);
+      if (jalaliTime) eq(await timeValue(page, 'tehran-jalaliRow'), jalaliTime, text);
+      // Every value shown can be pasted back.
+      for (const id of jalaliTime ? ['tehran-gregorian', 'tehran-jalaliRow', 'local-jalaliRow', 's', 'ms'] : ['tehran-gregorian']) {
+        await page.fill('#input', text);
+        await page.fill('#input', await timeValue(page, id));
+        eq(await timeValue(page, 'utc'), text.replace('Z', '.000Z'), id + ' of ' + text + ' pasted back');
+      }
+    }
+    for (const [text, utc, note] of [
+      ['1401/04/10 12:00', '2022-07-01T07:30:00.000Z', null], ['1402/04/10 12:00', '2023-07-01T08:30:00.000Z', null],
+      ['1401/06/30 23:30', '2022-09-21T19:00:00.000Z', 'twice'], ['1401/01/02 00:30', '2022-03-21T21:00:00.000Z', 'never came'],
+    ]) {
+      await page.fill('#input', text);
+      eq(await timeValue(page, 'utc'), utc, text);
+      const msg = await page.textContent('#reading');
+      eq(/twice|never came/.exec(msg)?.[0] || null, note, text + ' note');
+    }
+    await page.__ctx.close();
+  });
+
+  test('time shows the browser\'s own zone, and reads zoneless times in the chosen one', async () => {
+    // No timezoneId: the machine's zone (TZ), whatever it is.
+    let page = await openTime();
+    await page.fill('#input', '1766570400');
+    const own = await page.evaluate(() => ({ zone: Intl.DateTimeFormat().resolvedOptions().timeZone, off: -new Date(1766570400000).getTimezoneOffset() }));
+    const p2 = n => String(Math.floor(n)).padStart(2, '0'), abs = Math.abs(own.off);
+    eq(await timeValue(page, 'local-gregorian'), new Date(1766570400000 + own.off * 60000).toISOString().slice(0, -1) + (own.off < 0 ? '-' : '+') + p2(abs / 60) + ':' + p2(abs % 60), 'own zone');
+    assert((await page.textContent('#group-local')).includes(own.zone), 'zone not named');
+    await page.__ctx.close();
+
+    page = await openTime({ tz: 'America/New_York' });
+    await page.fill('#input', '1766570400');
+    eq(await timeValue(page, 'local-gregorian'), '2025-12-24T05:00:00.000-05:00', 'New York');
+    eq(await timeValue(page, 'local-jalaliRow'), '1404/10/03 05:00:00 -05:00', 'New York, Jalali');
+    for (const [zone, g, j] of [['auto', '12:00', '08:30'], ['utc', '12:00', '12:00'], ['tehran', '08:30', '08:30'], ['local', '17:00', '17:00']]) {
+      await page.selectOption('#zone', zone);
+      await page.fill('#input', '2025-12-24 12:00');
+      eq((await timeValue(page, 'utc')).slice(11, 16), g, zone + ', Gregorian');
+      await page.fill('#input', '1404/10/03 12:00');
+      eq((await timeValue(page, 'utc')).slice(11, 16), j, zone + ', Jalali');
+    }
+    await page.reload();
+    eq(await page.inputValue('#zone'), 'local', 'zone after a reload');
+    eq(await page.evaluate(() => JSON.stringify(localStorage)), '{"time:zone":"local"}', 'only the zone is stored');
+    await page.__ctx.close();
+  });
+
+  test('time relative to now, in both languages', async () => {
+    const page = await openTime();
+    const rel = sec => page.evaluate(s => { const now = Date.UTC(2025, 11, 24, 10); return timeTool.relative(now + s * 1000, now); }, sec);
+    const cases = [[0, 'just now', 'همین حالا'], [-1, '1 second ago', 'حدود ۱ ثانیه پیش'], [-90, '1 minute 30 seconds ago', 'حدود ۱ دقیقه و ۳۰ ثانیه پیش'],
+      [7200, 'in 2 hours', 'حدود ۲ ساعت دیگر'], [-(2 * 86400 + 3 * 3600 + 5), '2 days 3 hours ago', 'حدود ۲ روز و ۳ ساعت پیش'],
+      [-365 * 86400, '1 year ago', 'حدود ۱ سال پیش'], [366 * 86400, 'in 1 year 1 day', 'حدود ۱ سال و ۱ روز دیگر']];
+    for (const [s, en] of cases) eq(await rel(s), en, s + ' s');
+    await page.click('#langToggle');
+    for (const [s, , fa] of cases) eq(await rel(s), fa, s + ' s');
+    await page.fill('#input', String(Math.floor(Date.now() / 1000) - 3600));
+    assert((await timeValue(page, 'relative')).startsWith('حدود ۱ ساعت'), 'row: ' + await timeValue(page, 'relative'));
+    await page.__ctx.close();
+  });
+
+  test('time opens on the current time, and Now returns to it', async () => {
+    const page = await openTime();
+    const near = async what => { const d = Math.abs(await timeValue(page, 'ms') - Date.now()); assert(d < 5000, what + ' is off by ' + d + ' ms'); };
+    await near('first view');
+    assert(/current time/.test(await page.textContent('#reading')), 'not said to be the current time');
+    await page.fill('#input', '0');
+    eq(await timeValue(page, 's'), '0', 'typed');
+    await page.click('#now');
+    await near('after Now');
+    eq(await page.inputValue('#input'), '', 'box after Now');
+    eq(await timeValue(page, 'relative'), 'just now', 'relative');
+    await page.__ctx.close();
+  });
+
+  test('time copies each value; a failure selects it and stays', async () => {
+    const page = await openTime({ init: () => Object.defineProperty(navigator, 'clipboard', { value: {
+      writeText: s => window.__fail ? Promise.reject(new Error('no')) : (window.__copied = s, Promise.resolve()) } }) });
+    await page.fill('#input', '1766570400');
+    const buttons = await page.$$eval('.copy', els => els.map(b => ({ id: b.dataset.copy, name: b.getAttribute('aria-label') })));
+    eq(buttons.length, 8, 'copy buttons');
+    eq(new Set(buttons.map(b => b.name)).size, 8, 'distinct names');
+    for (const { id } of buttons) {
+      await page.click('[data-copy="' + id + '"]');
+      await page.waitForFunction(() => /^Copied/.test(document.getElementById('status').textContent));
+      eq(await page.evaluate(() => window.__copied), await timeValue(page, id), id);
+    }
+    await page.evaluate(() => { window.__fail = true; });
+    await page.click('[data-copy="s"]');
+    await page.waitForFunction(() => /Ctrl/.test(document.getElementById('status').textContent));
+    eq(await page.evaluate(() => String(getSelection()).trim()), '1766570400', 'selected');
+    await page.waitForTimeout(3000);
+    await page.click('#langToggle');
+    assert(/^[\u0600-\u06FF].*Ctrl/.test(await page.textContent('#status')), 'message gone or not in Persian');
+    await page.__ctx.close();
+  });
+
+  test('time examples are all the same moment and fill the box', async () => {
+    const page = await openTime({ lang: 'fa' });
+    await page.click('summary');
+    const n = await page.locator('#examples button').count();
+    assert(n >= 10, n + ' examples');
+    for (let i = 0; i < n; i++) {
+      await page.locator('#examples button').nth(i).click();
+      eq(await timeValue(page, 's'), '1766570400', await page.inputValue('#input'));
+    }
+    await page.__ctx.close();
+  });
+
+  test('time: every Persian line starts with a Persian letter', async () => {
+    const page = await openTime({ lang: 'fa' });
+    await page.click('summary');
+    for (const text of ['1766570400', '1404/12/30', '']) {
+      await page.fill('#input', text);
+      const r = await page.$$eval('h1, h2, .lead, label, option, .reading, .name, .detail, .words, .copy, summary, #examples span, footer',
+        els => els.map(e => e.textContent).filter(Boolean));
+      assert(r.length > 25, r.length + ' lines checked');
+      eq(r.filter(s => !/^[\u0621-\u06CC]/.test(s)).join(' | '), '', 'lines');
+    }
+    await page.__ctx.close();
+  });
+
+  test('time fits a phone: 44px targets, 16px fields, no scroll at 200% text or 320px', async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    await context.route(u => !u.href.startsWith(base), r => r.abort());
+    const phone = await context.newPage();
+    await phone.goto(base + '/time/index.html?lang=fa');
+    await phone.click('summary');
+    const seen = await phone.$$eval('button, input, select, summary', els => els.filter(e => e.offsetParent).map(e =>
+      ({ n: e.id || e.textContent, h: e.getBoundingClientRect().height, f: e.matches('input, select') ? parseFloat(getComputedStyle(e).fontSize) : 16 })));
+    assert(seen.length > 20, seen.length + ' targets checked');
+    eq(seen.filter(e => e.h < 44 || e.f < 16).map(e => e.n).join(), '', 'too small');
+    const wrapped = await phone.$$eval('.value', els => els.filter(e => e.getBoundingClientRect().height > 1.9 * parseFloat(getComputedStyle(e).fontSize)).map(e => e.textContent));
+    eq(wrapped.join(), '', 'values broken over two lines');
+    await context.close();
+    for (const lang of ['fa', 'en']) for (const [width, zoom] of [[390, 200], [320, 200], [1280, 200], [320, 100]]) {
+      const page = await openTime({ lang, width });
+      await page.addStyleTag({ content: 'html { font-size: ' + zoom + '% }' });
+      await page.click('summary');
+      await page.fill('#input', '0001-01-01T00:00:00');
+      await noHScroll(page).catch(e => { throw new Error(lang + ' ' + width + 'px ' + zoom + '%: ' + e.message); });
+      await page.__ctx.close();
+    }
+  });
+
+  test('time text reaches 4.5:1 and its field borders 3:1 in both themes', async () => {
+    for (const scheme of ['light', 'dark']) {
+      const page = await openTime({ scheme });
+      const c = await page.evaluate(() => Object.fromEntries(['bg', 'surface', 'code-bg', 'text', 'muted', 'accent', 'accent-text', 'weak', 'focus', 'control-border'].map(n => {
+        const h = getComputedStyle(document.documentElement).getPropertyValue('--' + n).trim();
+        return [n, [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16))];
+      })));
+      for (const [a, b, min] of [['text', 'surface', 4.5], ['text', 'bg', 4.5], ['text', 'code-bg', 4.5], ['muted', 'surface', 4.5], ['muted', 'bg', 4.5],
+        ['weak', 'surface', 4.5], ['accent-text', 'accent', 4.5], ['focus', 'surface', 3], ['focus', 'bg', 3], ['control-border', 'surface', 3], ['control-border', 'bg', 3]]) {
+        const v = contrast(c[a], c[b]);
+        assert(v >= min, scheme + ': --' + a + ' on --' + b + ' is ' + v.toFixed(2));
+      }
+      await page.__ctx.close();
+    }
+  });
+
+  test('time in a tab: embedded, follows the bar language, asks before losing typed text', async () => {
+    const page = await workspace(['time']);
+    const dialogs = [];
+    page.on('dialog', d => { dialogs.push(d.message()); d.accept(); });
+    let frame = await toolFrame(page, 1);
+    await frame.waitForSelector('html.embedded', { state: 'attached' });
+    eq(await frame.isHidden('.back') && await frame.isHidden('#langToggle'), true, 'own header links hidden');
+    await page.click('#langToggle');
+    await frame.waitForFunction(() => document.documentElement.lang === 'fa');
+    await frame.fill('#input', '0');
+    await page.waitForTimeout(100);
+    await page.click('.tab[data-id="t1"] .tab-close');
+    eq(dialogs.length, 1, 'asked with text in the box');
+    await page.click('.card[data-tool="time"]');
+    frame = await toolFrame(page, 2);
+    await frame.waitForSelector('html.embedded', { state: 'attached' });
+    await frame.fill('#input', '0');
+    await frame.click('#now');
+    await page.waitForTimeout(100);
+    await page.click('.tab[data-id="t2"] .tab-close');
+    eq(dialogs.length, 1, 'not asked with an empty box');
+    await page.__ctx.close();
+  });
+
+  test('time: the language switch updates ?lang= when it is there', async () => {
+    const page = await openTime();
+    await page.click('#langToggle');
+    eq(page.url(), base + '/time/index.html?lang=fa', 'URL');
+    await page.reload();
+    eq(await page.getAttribute('html', 'lang'), 'fa', 'after a reload');
+    await page.__ctx.close();
+  });
+
   const SITE = 'https://tools.whosane.dev/';
-  const PAGES = ['', 'reader/', 'pwd-gen/', 'azure-logs/'];
+  const PAGES = ['', 'reader/', 'pwd-gen/', 'azure-logs/', 'time/'];
   const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
   test('every page has a bilingual static head: description, canonical, hreflang, social tags, icons (#30)', async () => {

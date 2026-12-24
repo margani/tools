@@ -1,0 +1,678 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<!-- The page makes no requests of its own; the CSP keeps it that way (no
+     connect-src), so a pasted time has nowhere to go. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src data:; base-uri 'none'; form-action 'none'">
+<title>تبدیل زمان | Time converter</title>
+<meta name="description" content="تبدیل زمان یونیکس، تاریخ ISO، وقت UTC و تهران و تاریخ شمسی به یکدیگر در مرورگر؛ چیزی فرستاده نمی‌شود. Convert between Unix time, ISO 8601, UTC, Tehran time and Jalali dates in the browser. Nothing is sent anywhere.">
+<link rel="canonical" href="https://tools.whosane.dev/time/">
+<link rel="alternate" hreflang="fa" href="https://tools.whosane.dev/time/?lang=fa">
+<link rel="alternate" hreflang="en" href="https://tools.whosane.dev/time/?lang=en">
+<link rel="alternate" hreflang="x-default" href="https://tools.whosane.dev/time/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://tools.whosane.dev/time/">
+<meta property="og:title" content="تبدیل زمان | Time converter">
+<meta property="og:description" content="تبدیل زمان یونیکس، تاریخ ISO، وقت UTC و تهران و تاریخ شمسی به یکدیگر در مرورگر؛ چیزی فرستاده نمی‌شود. Convert between Unix time, ISO 8601, UTC, Tehran time and Jalali dates in the browser. Nothing is sent anywhere.">
+<meta property="og:image" content="https://tools.whosane.dev/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f6f5e'/%3E%3Cpath d='M7 9h18M7 16h12M7 23h15' stroke='%23fff' stroke-width='3.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141416" media="(prefers-color-scheme: dark)">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f5f1;
+    --surface: #ffffff;
+    --text: #1d1d1f;
+    --muted: #6b6b70;
+    --border: #e2e0da;
+    --accent: #2f6f5e;
+    --accent-text: #ffffff;
+    --focus: #2f6f5e;
+    --control-border: #85857f;
+    --code-bg: #f1efe9;
+    --radius: 14px;
+    --weak: #b4232a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141416;
+      --surface: #1e1e21;
+      --text: #ececee;
+      --muted: #9a9aa2;
+      --border: #333338;
+      --accent: #6cc4a8;
+      --accent-text: #0f1f1a;
+      --focus: #6cc4a8;
+      --control-border: #71717a;
+      --code-bg: #26262a;
+      --weak: #f08080;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Vazirmatn", system-ui, sans-serif;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+  }
+  .wrap { max-width: 640px; margin: 0 auto; padding: 20px 16px 48px; }
+  /* wrap-reverse: when the row is too narrow the links go above the title, not
+     between it and the intro. */
+  header { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap-reverse; }
+  h1 { font-size: 1.5rem; margin: 0; }
+  h2 { font-size: 1rem; margin: 0 0 4px; }
+  .back { color: var(--muted); text-decoration: none; font-size: .95rem; }
+  .back:hover { color: var(--accent); }
+  .header-end { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 12px; }
+  .lang-toggle { min-height: 32px; padding: 2px 12px; font-size: .85rem; color: var(--muted); }
+  .embedded .back, .embedded .lang-toggle { display: none; }
+  .lead { color: var(--muted); margin: 4px 0 16px; }
+  button {
+    font: inherit;
+    font-size: .95rem;
+    padding: 8px 14px;
+    min-height: 40px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    margin: 0 0 16px;
+  }
+  label { display: block; color: var(--muted); font-size: .95rem; }
+  .entry { display: flex; gap: 8px; margin: 4px 0 0; }
+  input, select {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px 12px;
+    font: inherit;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--control-border);
+    border-radius: 10px;
+  }
+  input[aria-invalid="true"] { border-color: var(--weak); }
+  .entry button { flex: 0 0 auto; min-height: 44px; }
+  .reading { margin: 8px 0 14px; font-size: .95rem; }
+  .reading.error { color: var(--weak); }
+  /* A value is digits and Latin in any UI language, so it is always LTR. */
+  .value { direction: ltr; unicode-bidi: isolate; }
+  .value, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 12px; padding: 10px 0; }
+  .row + .row { border-top: 1px solid var(--border); }
+  .row:last-child { padding-bottom: 0; }
+  .row > * { grid-column: 1; }
+  .row .name, .row .detail { color: var(--muted); font-size: .88rem; }
+  .row .value { font-size: 1.05rem; justify-self: start; }
+  .row .value.words { font-family: inherit; direction: inherit; }
+  .row .copy { grid-column: 2; grid-row: 1 / span 3; min-width: 5.5em; }
+  /* Sticks to the window's end, so the result of a copy is seen from any row. */
+  .status { position: sticky; bottom: 12px; width: fit-content; max-width: 100%; margin: 0 auto; padding: 6px 16px; background: var(--text); color: var(--bg); border-radius: 12px; font-size: .9rem; }
+  .status:empty { padding: 0; }
+  summary { cursor: pointer; min-height: 32px; }
+  .examples { list-style: none; margin: 8px 0 0; padding: 0; }
+  .examples li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 6px 0; color: var(--muted); font-size: .88rem; }
+  .examples button { padding: 4px 12px; min-height: 36px; border-radius: 10px; background: var(--code-bg); }
+  @media (max-width: 30em) { h1 { font-size: 1.25rem; } .card { padding: 14px; }
+    /* So that a full ISO time with its offset stays on one line at 390px. */
+    .row .value { font-size: .87rem; }
+    .row .value.words { font-size: 1rem; }
+    .row .copy { min-width: 0; padding: 8px 12px; }
+  }
+  @media (pointer: coarse) {
+    button, .lang-toggle, .examples button { min-height: 44px; }
+    summary { padding: 8px 0; min-height: 44px; }
+    .back { display: inline-flex; align-items: center; min-height: 44px; }
+  }
+  footer { margin-top: 28px; color: var(--muted); font-size: .85rem; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 data-i18n="title">تبدیل زمان</h1>
+    <span class="header-end">
+      <button type="button" class="lang-toggle" id="langToggle"></button>
+      <a class="back" href="../index.html" data-i18n="back">همه‌ی ابزارها ←</a>
+    </span>
+  </header>
+
+  <main>
+  <p class="lead" data-i18n="lead">زمان یک لاگ را بچسبانید و آن را به شکل‌های دیگر ببینید.</p>
+
+  <section class="card" data-i18n-aria="entry" aria-label="ورودی">
+    <label for="input" data-i18n="input">زمان یا تاریخ، میلادی یا شمسی</label>
+    <div class="entry">
+      <input type="text" id="input" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="reading" data-i18n-placeholder="placeholder" placeholder="مثلاً ۱۴۰۴/۱۰/۰۳ یا 1766570400">
+      <button type="button" class="primary" id="now" data-i18n="now">اکنون</button>
+    </div>
+    <p class="reading" id="reading" aria-live="polite"></p>
+    <label for="zone" data-i18n="zone">اگر منطقه‌ی زمانی نوشته نشده باشد</label>
+    <select id="zone">
+      <option value="auto" data-i18n="zoneAuto">شمسی به وقت تهران، بقیه به وقت UTC</option>
+      <option value="utc" data-i18n="zoneUtc">وقت UTC</option>
+      <option value="tehran" data-i18n="zoneTehran">وقت تهران</option>
+      <option value="local" data-i18n="zoneLocal">وقت این مرورگر</option>
+    </select>
+  </section>
+
+  <div id="results"></div>
+  <p class="status" id="status" role="status"></p>
+
+  <details class="card">
+    <summary data-i18n="forms">شکل‌های پذیرفته‌شده</summary>
+    <ul class="examples" id="examples"></ul>
+  </details>
+  </main>
+
+  <footer data-i18n="footer">تبدیل در همین مرورگر انجام می‌شود و چیزی به جایی فرستاده نمی‌شود.</footer>
+</div>
+
+<script>
+  'use strict';
+  // ---- Time zones and calendars, all through Intl ----
+  const TEHRAN = 'Asia/Tehran';
+  const LOCAL = (() => {
+    const z = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    try { new Intl.DateTimeFormat('en-US', { timeZone: z }); return z || 'UTC'; } catch (e) { return 'UTC'; }
+  })();
+  const DAY = 86400000;
+  const cache = new Map();
+  function formatter(locale, options) {
+    const key = locale + JSON.stringify(options);
+    if (!cache.has(key)) cache.set(key, new Intl.DateTimeFormat(locale, options));
+    return cache.get(key);
+  }
+  const partsOf = (f, ms) => Object.fromEntries(f.formatToParts(ms).map(p => [p.type, p.value]));
+
+  // What a zone's clocks add to UTC at an instant. Seconds matter: before 1935
+  // Tehran was at +03:25:44, and .NET's empty date (year 1) lands there.
+  function offsetAt(ms, zone) {
+    const name = partsOf(formatter('en-US', { timeZone: zone, timeZoneName: 'longOffset' }), ms).timeZoneName;
+    const m = /([+-])(\d\d):(\d\d)(?::(\d\d))?/.exec(name);
+    return m ? (m[1] === '-' ? -1 : 1) * (m[2] * 3600 + m[3] * 60 + +(m[4] || 0)) * 1000 : 0;
+  }
+  // The instant at which the zone's clocks show `wall` (written as if it were
+  // UTC). When clocks jump, a wall time can come twice or never.
+  function fromWall(wall, zone) {
+    const before = offsetAt(wall - DAY, zone), after = offsetAt(wall + DAY, zone);
+    const hits = [...new Set([before, after])].map(o => wall - o).filter(ms => ms + offsetAt(ms, zone) === wall);
+    if (!hits.length) return { ms: wall - before, note: 'skipped' };
+    return hits.length > 1 ? { ms: Math.min(...hits), note: 'twice' } : { ms: hits[0] };
+  }
+
+  const pad = (n, width = 2) => String(n).padStart(width, '0');
+  // Date.UTC reads the years 0-99 as 1900-1999.
+  function gregorianDay(y, m, d) {
+    const date = new Date(0);
+    date.setUTCFullYear(y, m - 1, d);
+    return date.getUTCMonth() === m - 1 && date.getUTCDate() === d ? date.getTime() : null;
+  }
+  function jalali(wall) {
+    const p = partsOf(formatter('en-US-u-ca-persian-nu-latn', { timeZone: 'UTC', year: 'numeric', month: 'numeric', day: 'numeric' }), wall);
+    return { y: +p.year, m: +p.month, d: +p.day };
+  }
+  // The inverse asks Intl too, near the estimated day. So both directions share
+  // one set of leap years, and a day that does not exist (30 Esfand of a common
+  // year) is simply never found.
+  function jalaliDay(y, m, d) {
+    if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+    const guess = gregorianDay(y + 621, 3, 21) + ((m - 1) * 30 + Math.min(m - 1, 6) + d - 1) * DAY;
+    for (let i = -2; i <= 2; i++) {
+      const j = jalali(guess + i * DAY);
+      if (j.y === y && j.m === m && j.d === d) return guess + i * DAY;
+    }
+    return null;
+  }
+
+  // ---- Reading the input ----
+  const MIN = gregorianDay(1, 1, 1), MAX = gregorianDay(9999, 12, 31) + DAY - 1;
+  const EN_MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  // Arabic yeh and kaf look like the Persian ones and are typed for them.
+  const plainFa = s => s.replace(/[\u064A\u0649]/g, '\u06CC').replace(/\u0643/g, '\u06A9');
+  const FA_MONTHS = Array.from({ length: 12 }, (_, i) =>
+    plainFa(formatter('fa-IR-u-ca-persian', { timeZone: 'UTC', month: 'long' }).format(jalaliDay(1400, i + 1, 10))));
+
+  function clean(text) {
+    return plainFa(text)
+      .replace(/[\u06F0-\u06F9]/g, c => c.charCodeAt(0) - 0x06F0)
+      .replace(/[\u0660-\u0669]/g, c => c.charCodeAt(0) - 0x0660)
+      .replace(/\u066B/g, '.').replace(/\u060C/g, ',').replace(/\u2212/g, '-')
+      .replace(/[\u200E\u200F\u061C\u202A-\u202E\u2066-\u2069\uFEFF]/g, '') // invisible direction marks
+      .replace(/\s+/g, ' ')
+      // Quotes, brackets and commas copied along from JSON or a log line.
+      .replace(/^[\s"'\[]+|[\s"'\],;]+$/g, '');
+  }
+
+  // Whole milliseconds, rounded down. BigInt: ticks and nanoseconds have more
+  // digits than a Number holds.
+  function readNumber(sign, int, frac = '') {
+    const size = BigInt(int);
+    let form, perMs, epoch = 0n;
+    if (size < 10n ** 11n) form = 'unixS';
+    else if (size < 10n ** 14n) { form = 'unixMs'; perMs = 1n; }
+    else if (size < 10n ** 17n) { form = 'unixUs'; perMs = 1000n; }
+    else if (size >= 5n * 10n ** 17n && size < 10n ** 18n && !sign) { form = 'ticks'; perMs = 10000n; epoch = 621355968000000000n; }
+    else if (size >= 10n ** 18n && size < 10n ** 21n) { form = 'unixNs'; perMs = 1000000n; }
+    else return { error: 'range' };
+    const digits = frac.slice(0, 9).padEnd(9, '0');
+    const scaled = (size - epoch) * 10n ** 9n + BigInt(digits);
+    const value = sign ? -scaled : scaled;
+    const unit = form === 'unixS' ? 10n ** 6n : perMs * 10n ** 9n;
+    let ms = value / unit;
+    const rest = value % unit;
+    if (rest < 0n) ms -= 1n;
+    return { ms: Number(ms), form, notes: rest ? ['cut'] : [] };
+  }
+
+  const TIME = '(\\d{1,2}):(\\d{2})(?::(\\d{2})(?:[.,](\\d+))?)?(?: ?([ap])\\.?m\\.?)?';
+  const ZONE = '(?: ?(z|utc|gmt|[+-]\\d{2}(?::?\\d{2}(?::\\d{2})?)?))?';
+  const AFTER = '(?:(?:,? |t)(?:\u0633\u0627\u0639\u062A )?' + TIME + ZONE + ')?$';
+  const PATTERNS = {
+    ymd: new RegExp('^(\\d{4})([-/.])(\\d{1,2})\\2(\\d{1,2})' + AFTER, 'i'),
+    slashes: new RegExp('^(\\d{1,2})/(\\d{1,2})/(\\d{4})' + AFTER, 'i'),
+    named: new RegExp('^(?:[a-z]{3,9},? )?(\\d{1,2})[ -]([a-z]{3})[a-z]*[ -](\\d{4})' + AFTER, 'i'),
+    persian: new RegExp('^(?:[^\\d]* )?(\\d{1,2}) (' + FA_MONTHS.join('|') + ') (\\d{4})' + AFTER, 'i'),
+  };
+
+  // → { ms, form, notes, zone } or { error }. zone: 'written' or the zone assumed.
+  function parse(text, assume = 'auto') {
+    const s = clean(text);
+    let m = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(s);
+    if (m) return inRange(readNumber(m[1] === '-', m[2], m[3]));
+    // Newtonsoft and WCF; the offset after the number does not move the instant.
+    m = /^\\?\/?Date\((-?\d{1,16})(?:[+-]\d{4})?\)\\?\/?$/i.exec(s);
+    if (m) return inRange({ ms: Number(m[1]), form: 'dotnetJson', notes: [] });
+
+    let form, y, mo, d, rest;
+    if ((m = /^(\d{4})(\d\d)(\d\d)t(\d\d)(\d\d)(\d\d)?(.*)$/i.exec(s))) {
+      const long = PATTERNS.ymd.exec(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6] || '00'}${m[7]}`);
+      if (long) { [, y, , mo, d, ...rest] = long; form = 'iso'; }
+    } else if ((m = PATTERNS.ymd.exec(s))) { [, y, , mo, d, ...rest] = m; form = 'iso'; }
+    else if ((m = PATTERNS.slashes.exec(s))) {
+      // .NET's and the Azure portal's US order, unless that cannot be a date.
+      const dayFirst = +m[1] > 12;
+      [mo, d] = dayFirst ? [m[2], m[1]] : [m[1], m[2]];
+      y = m[3]; rest = m.slice(4); form = dayFirst ? 'dmy' : 'mdy';
+    } else if ((m = PATTERNS.named.exec(s))) {
+      mo = EN_MONTHS.indexOf(m[2].toLowerCase()) + 1;
+      if (mo) { d = m[1]; y = m[3]; rest = m.slice(4); form = 'rfc'; }
+    } else if ((m = PATTERNS.persian.exec(s))) {
+      d = m[1]; mo = FA_MONTHS.indexOf(m[2]) + 1; y = m[3]; rest = m.slice(4); form = 'jalali';
+    }
+    if (!form) return { error: 'unknown' };
+    // Nobody's logs are from the Gregorian 1200s to 1400s, so these are Jalali.
+    if (form === 'iso' && y >= 1200 && y < 1500) form = 'jalali';
+
+    const day = form === 'jalali' ? jalaliDay(+y, +mo, +d) : gregorianDay(+y, +mo, +d);
+    if (day === null) return { error: form === 'jalali' ? 'noJalaliDay' : 'noDay' };
+    let [h = 0, min = 0, sec = 0, frac = '', half, offset] = rest;
+    if (half) {
+      if (h < 1 || h > 12) return { error: 'noTime' };
+      h = h % 12 + (half.toLowerCase() === 'p' ? 12 : 0);
+    }
+    if (h > 23 || min > 59 || sec > 59) return { error: 'noTime' };
+    const wall = day + (h * 3600 + min * 60 + +sec) * 1000 + +frac.slice(0, 3).padEnd(3, '0');
+    const notes = /[1-9]/.test(frac.slice(3)) ? ['cut'] : [];
+    if (offset) {
+      const o = /([+-])(\d\d):?(\d\d)?:?(\d\d)?/.exec(offset);
+      if (o && (o[2] > 23 || o[3] > 59 || o[4] > 59)) return { error: 'noTime' };
+      const shift = o ? (o[1] === '-' ? -1 : 1) * (o[2] * 3600 + (o[3] || 0) * 60 + +(o[4] || 0)) * 1000 : 0;
+      return inRange({ ms: wall - shift, form, notes, zone: 'written' });
+    }
+    const zone = assume !== 'auto' ? assume : form === 'jalali' ? 'tehran' : 'utc';
+    const at = fromWall(wall, { utc: 'UTC', tehran: TEHRAN, local: LOCAL }[zone]);
+    if (at.note) notes.push(at.note);
+    return inRange({ ms: at.ms, form, notes, zone });
+  }
+  function inRange(r) { return r.error || (r.ms >= MIN && r.ms <= MAX) ? r : { error: 'range' }; }
+
+  // ---- Writing the results ----
+  function offsetText(offset) {
+    const s = Math.abs(offset) / 1000;
+    return (offset < 0 ? '-' : '+') + pad(Math.floor(s / 3600)) + ':' + pad(Math.floor(s / 60) % 60) + (s % 60 ? ':' + pad(s % 60) : '');
+  }
+  function convert(ms) {
+    const at = zone => {
+      const offset = offsetAt(ms, zone), wall = ms + offset, iso = new Date(wall).toISOString(), j = jalali(wall);
+      const time = iso.slice(iso.indexOf('T') + 1, -1).replace('.000', '');
+      return { gregorian: iso.slice(0, -1) + offsetText(offset), jalali: `${j.y}/${pad(j.m)}/${pad(j.d)} ${time} ${offsetText(offset)}` };
+    };
+    return { s: String(Math.floor(ms / 1000)), ms: String(ms), utc: new Date(ms).toISOString(), tehran: at(TEHRAN), local: at(LOCAL) };
+  }
+  // The day in words, put together here: Intl's own Persian date style gives
+  // the year first, in no order anyone writes.
+  function dayInWords(ms, zone, calendar) {
+    const options = { timeZone: zone, weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
+    const p = partsOf(formatter((lang === 'fa' ? 'fa-IR' : 'en-US') + '-u-ca-' + calendar, options), ms);
+    return `${p.weekday}${lang === 'fa' ? '' : ','} ${p.day} ${p.month} ${p.year}`;
+  }
+  // The two largest units, e.g. "2 days 3 hours", years counted on the calendar.
+  function span(from, to) {
+    const start = new Date(from), end = new Date(to);
+    let years = end.getUTCFullYear() - start.getUTCFullYear();
+    const birthday = n => new Date(from).setUTCFullYear(start.getUTCFullYear() + n);
+    if (birthday(years) > to) years--;
+    let left = Math.floor((to - birthday(years)) / 1000);
+    const units = [['year', years]];
+    for (const [unit, size] of [['day', 86400], ['hour', 3600], ['minute', 60], ['second', 1]]) {
+      units.push([unit, Math.floor(left / size)]);
+      left %= size;
+    }
+    const first = units.findIndex(([, n]) => n);
+    return first < 0 ? [] : units.slice(first, first + 2).filter(([, n]) => n);
+  }
+  function relative(ms, now) {
+    const units = span(Math.min(ms, now), Math.max(ms, now)).map(([unit, n]) =>
+      new Intl.NumberFormat(lang === 'fa' ? 'fa-IR' : 'en-US', { style: 'unit', unit, unitDisplay: 'long' }).format(n));
+    if (!units.length) return t('justNow');
+    return t(ms < now ? 'past' : 'future')(units.join(t('and')));
+  }
+
+  // UI language (#14), shared by every tool through tools:lang.
+  const STRINGS = {
+    fa: {
+      title: 'تبدیل زمان',
+      desc: 'تبدیل زمان یونیکس، تاریخ ISO، وقت UTC و تهران و تاریخ شمسی به یکدیگر در مرورگر؛ چیزی فرستاده نمی‌شود.',
+      back: 'همه‌ی ابزارها ←',
+      lead: 'زمان یک لاگ را بچسبانید و آن را به شکل‌های دیگر ببینید.',
+      entry: 'ورودی',
+      input: 'زمان یا تاریخ، میلادی یا شمسی',
+      placeholder: 'مثلاً ۱۴۰۴/۱۰/۰۳ یا 1766570400',
+      now: 'اکنون',
+      zone: 'اگر منطقه‌ی زمانی نوشته نشده باشد',
+      zoneAuto: 'شمسی به وقت تهران، بقیه به وقت UTC',
+      zoneUtc: 'وقت UTC',
+      zoneTehran: 'وقت تهران',
+      zoneLocal: 'وقت این مرورگر',
+      forms: 'شکل‌های پذیرفته‌شده',
+      footer: 'تبدیل در همین مرورگر انجام می‌شود و چیزی به جایی فرستاده نمی‌شود.',
+      empty: 'زمان حال نشان داده شده، چون کادر خالی است.',
+      readAs: (form, zone) => 'خوانده‌شده به‌عنوان ' + form + (zone ? '، ' + zone : '') + '.',
+      unixS: 'ثانیه‌ی یونیکس', unixMs: 'میلی‌ثانیه‌ی یونیکس', unixUs: 'میکروثانیه‌ی یونیکس', unixNs: 'نانوثانیه‌ی یونیکس',
+      // The mark before .NET keeps its dot on the left in a Persian line.
+      ticks: 'تیک‌های \u200E.NET', dotnetJson: 'تاریخ JSON در \u200E.NET', iso: 'تاریخ میلادی ISO 8601', rfc: 'تاریخ میلادی با نام ماه',
+      mdy: 'تاریخ میلادی به ترتیب ماه/روز/سال', dmy: 'تاریخ میلادی به ترتیب روز/ماه/سال', jalali: 'تاریخ شمسی',
+      in_written: 'با منطقه‌ی زمانی نوشته‌شده', in_utc: 'به وقت UTC', in_tehran: 'به وقت تهران', in_local: 'به وقت این مرورگر',
+      cut: 'رقم‌های ریزتر از میلی‌ثانیه کنار گذاشته شد.',
+      twice: 'این ساعت با عقب کشیدن ساعت‌ها دو بار آمده؛ بار اول نشان داده شده.',
+      skipped: 'این ساعت با جلو کشیدن ساعت‌ها وجود نداشته؛ زمان پس از تغییر نشان داده شده.',
+      unknown: 'این متن را نمی‌شود به‌عنوان زمان خواند؛ شکل‌های پذیرفته‌شده پایین صفحه‌اند.',
+      range: 'این عدد یا تاریخ بیرون از سال‌های ۱ تا ۹۹۹۹ میلادی است.',
+      noDay: 'چنین روزی در تقویم میلادی نیست.',
+      noJalaliDay: 'چنین روزی در تقویم شمسی نیست.',
+      noTime: 'ساعت یا اختلاف ساعت درست نیست.',
+      relative: 'نسبت به اکنون',
+      comparedWith: time => 'مقایسه با ساعت ' + time + ' این مرورگر',
+      past: s => 'حدود ' + s + ' پیش', future: s => 'حدود ' + s + ' دیگر', and: ' و ', justNow: 'همین حالا',
+      universal: 'یونیکس و UTC', tehran: 'تهران', local: 'این مرورگر',
+      s: 'ثانیه‌ی یونیکس', ms: 'میلی‌ثانیه‌ی یونیکس', utc: 'زمان UTC به شکل ISO', gregorian: 'میلادی', jalaliRow: 'شمسی',
+      copy: 'کپی', copied: name => 'کپی شد: ' + name + ' ✓',
+      copyFailed: 'مرورگر اجازه‌ی کپی نداد؛ مقدار انتخاب شد، با Ctrl+C کپی کنید.',
+      copyFailedTouch: 'مرورگر اجازه‌ی کپی نداد؛ انگشت را روی مقدار نگه دارید و «کپی» را بزنید.',
+    },
+    en: {
+      title: 'Time converter',
+      desc: 'Convert between Unix time, ISO 8601, UTC, Tehran time and Jalali dates in the browser. Nothing is sent anywhere.',
+      back: '← All tools',
+      lead: 'Paste a time from a log and see it in every other form.',
+      entry: 'Input',
+      input: 'A time or date, Gregorian or Jalali',
+      placeholder: 'e.g. 1766570400 or 1404/10/03',
+      now: 'Now',
+      zone: 'When no time zone is written',
+      zoneAuto: 'Jalali in Tehran time, the rest in UTC',
+      zoneUtc: 'UTC',
+      zoneTehran: 'Tehran time',
+      zoneLocal: 'This browser’s time',
+      forms: 'Accepted forms',
+      footer: 'Converted in this browser; nothing is sent anywhere.',
+      empty: 'Showing the current time, because the box is empty.',
+      readAs: (form, zone) => 'Read as ' + form + (zone ? ', ' + zone : '') + '.',
+      unixS: 'Unix seconds', unixMs: 'Unix milliseconds', unixUs: 'Unix microseconds', unixNs: 'Unix nanoseconds',
+      ticks: '.NET ticks', dotnetJson: 'a .NET JSON date', iso: 'an ISO 8601 date', rfc: 'a date with the month’s name',
+      mdy: 'a month/day/year date', dmy: 'a day/month/year date', jalali: 'a Jalali date',
+      in_written: 'in the time zone written', in_utc: 'in UTC', in_tehran: 'in Tehran time', in_local: 'in this browser’s time',
+      cut: 'Digits finer than a millisecond were dropped.',
+      twice: 'Clocks went back, so this time came twice; the first one is shown.',
+      skipped: 'Clocks went forward, so this time never came; the time after the change is shown.',
+      unknown: 'This cannot be read as a time; the accepted forms are listed below.',
+      range: 'This number or date is out of range (years 1 to 9999).',
+      noDay: 'There is no such day in the Gregorian calendar.',
+      noJalaliDay: 'There is no such day in the Jalali calendar.',
+      noTime: 'The time of day or the offset is not valid.',
+      relative: 'Relative to now',
+      comparedWith: time => 'compared with ' + time + ' in this browser',
+      past: s => s + ' ago', future: s => 'in ' + s, and: ' ', justNow: 'just now',
+      universal: 'Unix and UTC', tehran: 'Tehran', local: 'This browser',
+      s: 'Unix seconds', ms: 'Unix milliseconds', utc: 'ISO 8601 in UTC', gregorian: 'Gregorian', jalaliRow: 'Jalali',
+      copy: 'Copy', copied: name => 'Copied: ' + name + ' ✓',
+      copyFailed: 'The browser did not allow copying; the value is selected, press Ctrl+C.',
+      copyFailedTouch: 'The browser did not allow copying; press and hold the value, then choose Copy.',
+    },
+  };
+  const LANG_KEY = 'tools:lang';
+  function initialLang() {
+    const asked = new URLSearchParams(location.search).get('lang');
+    if (asked === 'fa' || asked === 'en') return asked;
+    try {
+      const saved = localStorage.getItem(LANG_KEY);
+      if (saved === 'fa' || saved === 'en') return saved;
+    } catch (e) {}
+    return (navigator.languages || [navigator.language]).some(l => /^fa(-|$)/i.test(l)) ? 'fa' : 'en';
+  }
+  let lang = initialLang();
+  const t = key => STRINGS[lang][key];
+
+  const $ = id => document.getElementById(id);
+  const input = $('input'), zoneSelect = $('zone'), reading = $('reading'), results = $('results'), statusEl = $('status');
+
+  // One moment in every form it can be typed in.
+  const EXAMPLES = ['1766570400', '1766570400000', '1766570400000000', '639021672000000000', '2025-12-24T10:00:00.0000000Z',
+    '2025-12-24T13:30:00+03:30', '12/24/2025 10:00:00 AM', 'Wed, 24 Dec 2025 10:00:00 GMT', '/Date(1766570400000)/',
+    '1404/10/03 13:30', 'چهارشنبه ۳ دی ۱۴۰۴ ساعت ۱۳:۳۰'];
+
+  function el(tag, props = {}, ...children) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children);
+    return node;
+  }
+
+  // The rows are built once and only refilled, so focus stays on a copy button
+  // and a selected value survives a change elsewhere.
+  const ROWS = [
+    ['relative', ['relative']],
+    ['universal', ['s', 'ms', 'utc']],
+    ['tehran', ['gregorian', 'jalaliRow']],
+    ['local', ['gregorian', 'jalaliRow']],
+  ];
+  const rows = {};
+  for (const [group, keys] of ROWS) {
+    const card = el('section', { className: 'card' });
+    const heading = el('h2', { id: 'group-' + group });
+    card.setAttribute('aria-labelledby', heading.id);
+    card.append(heading);
+    for (const key of keys) {
+      const id = group === 'tehran' || group === 'local' ? group + '-' + key : key;
+      const row = { group, key, name: el('span', { className: 'name' }), value: el('span', { className: 'value', id: 'v-' + id }),
+        detail: el('span', { className: 'detail' }), copy: el('button', { type: 'button', className: 'copy' }) };
+      row.copy.dataset.copy = id;
+      row.copy.addEventListener('click', () => copy(row));
+      card.append(el('div', { className: 'row' }, row.name, row.value, row.detail, row.copy));
+      rows[id] = row;
+    }
+    results.append(card);
+  }
+  rows.relative.value.classList.add('words');
+  rows.relative.name.hidden = true; // the heading says it already
+
+  const nameOf = row => row.group === row.key ? t(row.key) : row.group === 'universal' ? t(row.key)
+    : t(row.group) + (lang === 'fa' ? '، ' : ', ') + t(row.key);
+
+  let moment = Date.now(); // shown while the box is empty
+  let shown = null;        // the parsed input behind the results, or null
+  function showRelative() {
+    if (!shown) return;
+    const now = input.value.trim() ? Date.now() : moment;
+    rows.relative.value.textContent = relative(shown.ms, now);
+    rows.relative.detail.textContent = t('comparedWith')(new Intl.DateTimeFormat(lang === 'fa' ? 'fa-IR' : 'en-GB', { timeStyle: 'medium', timeZone: LOCAL }).format(now));
+  }
+  function render() {
+    const empty = !input.value.trim();
+    const r = empty ? { ms: moment, notes: [] } : parse(input.value, zoneSelect.value);
+    // The example in an empty box follows the page; typed text follows itself.
+    input.dir = input.value ? 'auto' : document.documentElement.dir;
+    const message = r.error ? t(r.error)
+      : [empty ? t('empty') : t('readAs')(t(r.form), r.zone && t('in_' + r.zone)), ...r.notes.map(t)].join(' ');
+    if (reading.textContent !== message) reading.textContent = message;
+    reading.classList.toggle('error', !!r.error);
+    input.setAttribute('aria-invalid', String(!!r.error));
+    shown = r.error ? null : r;
+    results.hidden = !shown;
+    postDirty();
+    if (!shown) return;
+
+    const c = convert(r.ms);
+    const values = { s: c.s, ms: c.ms, utc: c.utc, 'tehran-gregorian': c.tehran.gregorian, 'tehran-jalaliRow': c.tehran.jalali,
+      'local-gregorian': c.local.gregorian, 'local-jalaliRow': c.local.jalali };
+    for (const [id, value] of Object.entries(values)) rows[id].value.textContent = value;
+    rows.utc.detail.textContent = dayInWords(r.ms, 'UTC', 'gregory');
+    for (const [group, zone] of [['tehran', TEHRAN], ['local', LOCAL]]) {
+      rows[group + '-gregorian'].detail.textContent = dayInWords(r.ms, zone, 'gregory');
+      rows[group + '-jalaliRow'].detail.textContent = dayInWords(r.ms, zone, 'persian');
+    }
+    showRelative();
+  }
+
+  let statusTimer = 0, status = null; // [STRINGS key, row], so it can follow a language switch
+  function showStatus() {
+    const text = status && t(status[0]);
+    statusEl.textContent = typeof text === 'function' ? text(nameOf(status[1])) : text || '';
+  }
+  // A failure stays until the next action: it holds instructions to read.
+  function say(next, keep) {
+    status = next;
+    showStatus();
+    clearTimeout(statusTimer);
+    if (next && !keep) statusTimer = setTimeout(() => say(null), 2500);
+  }
+  async function copy(row) {
+    try {
+      await navigator.clipboard.writeText(row.value.textContent);
+      say(['copied', row]);
+    } catch (e) {
+      getSelection().selectAllChildren(row.value);
+      say([matchMedia('(pointer: coarse)').matches ? 'copyFailedTouch' : 'copyFailed', row], true);
+    }
+  }
+
+  const embedded = window.parent !== window;
+  if (embedded) document.documentElement.classList.add('embedded');
+  // Lets the tab bar warn before it closes a tab that still holds a typed time.
+  // Same-origin only; file:// has no origin to name, hence '*'.
+  let lastDirty = false;
+  function postDirty() {
+    const dirty = input.value.trim() !== '';
+    if (!embedded || dirty === lastDirty) return;
+    lastDirty = dirty;
+    window.parent.postMessage({ type: 'tools:dirty', dirty }, location.protocol === 'file:' ? '*' : location.origin);
+  }
+
+  function applyLang() {
+    const root = document.documentElement;
+    root.lang = lang;
+    root.dir = lang === 'fa' ? 'rtl' : 'ltr';
+    document.title = t('title');
+    document.querySelector('meta[name="description"]').content = t('desc');
+    // Each ?lang= address is its own canonical, or the hreflang pair is ignored (#30).
+    const asked = new URLSearchParams(location.search).has('lang');
+    document.querySelector('link[rel="canonical"]').href = 'https://tools.whosane.dev/time/' + (asked ? '?lang=' + lang : '');
+    for (const node of document.querySelectorAll('[data-i18n]')) node.textContent = t(node.dataset.i18n);
+    for (const node of document.querySelectorAll('[data-i18n-aria]')) node.setAttribute('aria-label', t(node.dataset.i18nAria));
+    for (const node of document.querySelectorAll('[data-i18n-placeholder]')) node.placeholder = t(node.dataset.i18nPlaceholder);
+    const langToggle = $('langToggle');
+    langToggle.textContent = lang === 'fa' ? 'English' : 'فارسی';
+    langToggle.lang = lang === 'fa' ? 'en' : 'fa';
+    for (const [group] of ROWS) $('group-' + group).textContent = t(group);
+    $('group-local').append(' (', el('bdi', { dir: 'ltr', textContent: LOCAL }), ')');
+    for (const row of Object.values(rows)) {
+      row.name.textContent = t(row.key);
+      row.copy.textContent = t('copy');
+      row.copy.setAttribute('aria-label', t('copy') + (lang === 'fa' ? '، ' : ' ') + nameOf(row));
+    }
+    $('examples').replaceChildren(...EXAMPLES.map(text => {
+      const button = el('button', { type: 'button', dir: 'auto' }, el(/[a-z]|^[\d/: ]+$/i.test(text) ? 'code' : 'span', { textContent: text }));
+      button.addEventListener('click', () => { input.value = text; say(null); render(); input.focus(); });
+      return el('li', {}, button, el('span', { textContent: t(parse(text).form) }));
+    }));
+    showStatus();
+    render();
+  }
+  function setLang(next, remember) {
+    if (next !== 'fa' && next !== 'en') return;
+    lang = next;
+    if (remember) try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
+    // Otherwise the old ?lang= would beat this choice after a reload (#37).
+    const url = new URL(location.href);
+    if (url.searchParams.has('lang')) {
+      url.searchParams.set('lang', lang);
+      try { history.replaceState(history.state, '', url); } catch (e) {}
+    }
+    applyLang();
+  }
+  $('langToggle').addEventListener('click', () => setLang(lang === 'fa' ? 'en' : 'fa', true));
+  window.addEventListener('storage', e => { if (e.key === LANG_KEY) setLang(e.newValue, false); });
+  window.addEventListener('message', e => {
+    // Origin as well as source: a foreign site framing the tool must not
+    // drive it (#24). file:// pages have the opaque origin "null".
+    if (e.source === window.parent && (e.origin === location.origin || location.protocol === 'file:') &&
+        e.data && e.data.type === 'tools:lang') setLang(e.data.lang, false);
+  });
+
+  // The zone choice is remembered, never the time that was typed.
+  const ZONE_KEY = 'time:zone';
+  try {
+    const saved = localStorage.getItem(ZONE_KEY);
+    if ([...zoneSelect.options].some(o => o.value === saved)) zoneSelect.value = saved;
+  } catch (e) {}
+  zoneSelect.addEventListener('change', () => {
+    try { localStorage.setItem(ZONE_KEY, zoneSelect.value); } catch (e) {}
+    render();
+  });
+  input.addEventListener('input', () => {
+    if (!input.value.trim()) moment = Date.now();
+    say(null);
+    render();
+  });
+  $('now').addEventListener('click', () => { input.value = ''; moment = Date.now(); say(null); render(); });
+  // A tab left open for hours would still say "in 2 minutes".
+  window.addEventListener('focus', showRelative);
+  document.addEventListener('visibilitychange', showRelative);
+
+  // Exposed for tests/tools.test.cjs.
+  window.timeTool = { parse, convert, relative, jalali, jalaliDay, offsetAt, EXAMPLES, LOCAL };
+
+  applyLang();
+</script>
+</body>
+</html>
