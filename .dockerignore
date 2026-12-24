@@ -1,6 +1,7 @@
 # Keep .assetsignore and .dockerignore identical: both decide which repo files are the site.
 # Every dotfile: a local .claude/ or .env must never reach the site or the image.
 .*
+**/.*
 *.md
 LICENSE
 Dockerfile
