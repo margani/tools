@@ -2513,6 +2513,24 @@ async function mockCdn(page) {
     eq(slow.join(', '), '', 'too slow');
   });
 
+  test('json draws one very long Persian value quickly and copies all of it (#51)', async () => {
+    const page = await open('/json/index.html?lang=en', { init: () => {
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async s => { window.__copied = s; } } });
+    } });
+    const value = '\u0633\u0644\u0627\u0645'.repeat(50000);
+    await page.fill('#input', JSON.stringify({ msg: value }));
+    const ms = await page.evaluate(() => {
+      const from = performance.now();
+      document.querySelector('input[name=view][value=text]').click();
+      document.querySelector('#text').offsetHeight;
+      return performance.now() - from;
+    });
+    assert(ms < 1500, 'text view took ' + Math.round(ms) + ' ms');
+    assert(/shown shortened/.test(await page.textContent('#textCut')), 'no note');
+    await page.click('#copy');
+    eq(await page.evaluate(() => JSON.parse(window.__copied).msg.length), value.length, 'copied value');
+  });
+
   for (const { name, fn } of tests) {
     try { await fn(); passed++; console.log('ok   ' + name); }
     catch (e) { failed++; console.log('FAIL ' + name + '\n     ' + e.message.split('\n')[0]); }

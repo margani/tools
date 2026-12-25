@@ -661,6 +661,7 @@
       where: (path, line) => ['مسیر ', path, ' · خط ' + line],
       whereRecord: (path, line, rec) => ['رکورد ' + rec + ' · مسیر ', path, ' · خط ' + line],
       cutAt: n => 'فقط ' + n + ' نویسه‌ی اول نشان داده شده؛ کپی و دانلود همه‌ی متن را می‌دهند.',
+      lineCut: n => 'سطرهای بلندتر از ' + n + ' نویسه کوتاه نشان داده شده‌اند؛ کپی و دانلود همه‌ی متن را می‌دهند.',
       valueCutAt: n => 'فقط ' + n + ' نویسه‌ی اول نشان داده شده؛ «کپی مقدار» همه را می‌دهد.',
       searching: 'در حال جستجو…',
       none: 'موردی پیدا نشد',
@@ -734,6 +735,7 @@
       where: (path, line) => ['Path ', path, ' · line ' + line],
       whereRecord: (path, line, rec) => ['Record ' + rec + ' · path ', path, ' · line ' + line],
       cutAt: n => 'Only the first ' + n + ' characters are shown; Copy and Download give all of it.',
+      lineCut: n => 'Lines longer than ' + n + ' characters are shown shortened; Copy and Download give all of it.',
       valueCutAt: n => 'Only the first ' + n + ' characters are shown; Copy value gives all of it.',
       searching: 'Searching…',
       none: 'No matches',
@@ -784,6 +786,8 @@
   const MAX_FILE = 50 * 1024 * 1024;
   const EDIT_LIMIT = 1000000; // characters; a longer text makes the box itself crawl
   const TEXT_LIMIT = 200000, VALUE_LIMIT = 20000;
+  // Laying out one very long Persian line takes the browser seconds (#51).
+  const RTL_LINE_LIMIT = 20000;
 
   let held = null;       // the text, when it is too long for the box
   let fileName = '';
@@ -1354,8 +1358,15 @@
     $('textView').hidden = !asText;
     if (asText) {
       const part = format(doc, indentNow(), 0, doc.len, TEXT_LIMIT);
-      fillCode($('text'), part.text);
-      $('textCut').textContent = part.cut ? t('cutAt')(num(TEXT_LIMIT)) : '';
+      let longLine = false;
+      // The quote closes the cut string, so it is still isolated as one.
+      const shown = part.text.split('\n').map(line => {
+        if (line.length <= RTL_LINE_LIMIT || !RTL.test(line)) return line;
+        longLine = true;
+        return line.slice(0, RTL_LINE_LIMIT) + '\u2026"';
+      }).join('\n');
+      fillCode($('text'), shown);
+      $('textCut').textContent = [part.cut ? t('cutAt')(num(TEXT_LIMIT)) : '', longLine ? t('lineCut')(num(RTL_LINE_LIMIT)) : ''].filter(Boolean).join(' ');
     } else {
       rowHeight = $('probe').offsetHeight || rowHeight;
       drawTree();
