@@ -23,7 +23,7 @@ The reader used to live at `/persian-reader/`; that address still forwards to
 | [Time converter](time/) | Paste a Unix time (seconds to nanoseconds), an ISO 8601, .NET or Azure date, or a Jalali date, and see it as Unix time, UTC, Tehran and your browser's zone, in both calendars, each with a copy button. It says how it read the input. | https://tools.whosane.dev/time/ |
 | [JSON viewer](json/) | View JSON or JSON Lines (pasted, opened or dropped) as a searchable tree, format or minify it, copy or download it. Errors come with line and column; large numbers and repeated keys are pointed out and kept as written. Nothing is stored or sent. | https://tools.whosane.dev/json/ |
 | [Persian Subtitle Fixer](subtitle-fixer/) | Drop Persian SRT, ASS or SSA files (UTF-8, UTF-16 or Windows-1256) and download clean UTF-8 ones: Persian yeh and kaf, misplaced punctuation, right-to-left marks, and optionally half-spaces and Persian digits. Shows every changed line; timing, tags, ASS styles and drawings are left alone. Makes no requests at all. | https://tools.whosane.dev/subtitle-fixer/ |
-| [Persian font picker](fa-font-picker/) | Write your own text and see it in ten free Persian fonts, compare two side by side, download the WOFF2 file and copy its `@font-face` CSS. The fonts (SIL OFL 1.1) are in the repo; no request goes to another site. | https://tools.whosane.dev/fa-font-picker/ |
+| [Persian font picker](fa-font-picker/) | Write your own text and see it in ten free Persian fonts, compare two side by side, download the WOFF2 file and copy its `@font-face` CSS. The fonts (SIL OFL 1.1; some also carry Apache 2.0 or Bitstream Vera parts) are in the repo; no request goes to another site. | https://tools.whosane.dev/fa-font-picker/ |
 
 ## Run it yourself
 

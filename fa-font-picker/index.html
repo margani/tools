@@ -214,7 +214,7 @@
 
   <section class="card" data-i18n-aria="entry" aria-label="متن و تنظیم‌ها">
     <label for="text" data-i18n="text">متن نمونه</label>
-    <textarea id="text" dir="rtl" maxlength="2000" spellcheck="false">فونت خوب، خواندن را آسان می‌کند؛ نه؟
+    <textarea id="text" lang="fa" dir="rtl" maxlength="2000" spellcheck="false">فونت خوب، خواندن را آسان می‌کند؛ نه؟
 می‌خواهم کتاب‌ها و خانه‌ی دوستم را ببینم: «سلام!» ۱۲۳۴۵۶۷۸۹۰
 قیمت ۲۵٬۰۰۰ تومان است و نسخه‌ی Web روی iPhone و Android هم کار می‌کند.</textarea>
     <div class="settings">
@@ -257,7 +257,7 @@
   </div>
   </main>
 
-  <footer data-i18n="footer">فونت‌ها از همین سایت بارگذاری می‌شوند و متن شما به جایی فرستاده نمی‌شود.</footer>
+  <footer data-i18n="footer">کد CSS کپی‌شده فقط برای متن فارسی است؛ حروف انگلیسی با فونت بعدی صفحه‌ی شما دیده می‌شوند. فونت‌ها از همین سایت بارگذاری می‌شوند و متن شما به جایی فرستاده نمی‌شود.</footer>
 </div>
 
 <script>
@@ -268,12 +268,14 @@
     { id: 'estedad', name: 'Estedad', fa: 'استعداد', source: 'https://github.com/aminabedi68/Estedad', range: [100, 900], file: 'Estedad-Variable.woff2' },
     // Static files: Sahel's variable one has no Latin letters.
     { id: 'sahel', name: 'Sahel', fa: 'ساحل', source: 'https://github.com/rastikerdar/sahel-font', files: { 300: 'Sahel-Light.woff2', 400: 'Sahel.woff2', 600: 'Sahel-SemiBold.woff2', 700: 'Sahel-Bold.woff2', 900: 'Sahel-Black.woff2' }, apache: true },
-    { id: 'samim', name: 'Samim', fa: 'صمیم', source: 'https://github.com/rastikerdar/samim-font', files: { 400: 'Samim.woff2', 500: 'Samim-Medium.woff2', 700: 'Samim-Bold.woff2' }, apache: true },
-    { id: 'shabnam', name: 'Shabnam', fa: 'شبنم', source: 'https://github.com/rastikerdar/shabnam-font', files: { 100: 'Shabnam-Thin.woff2', 300: 'Shabnam-Light.woff2', 400: 'Shabnam.woff2', 500: 'Shabnam-Medium.woff2', 700: 'Shabnam-Bold.woff2' }, apache: true },
+    { id: 'samim', name: 'Samim', fa: 'صمیم', source: 'https://github.com/rastikerdar/samim-font', files: { 400: 'Samim.woff2', 500: 'Samim-Medium.woff2', 700: 'Samim-Bold.woff2' }, apache: true, bitstream: true },
+    { id: 'shabnam', name: 'Shabnam', fa: 'شبنم', source: 'https://github.com/rastikerdar/shabnam-font', files: { 100: 'Shabnam-Thin.woff2', 300: 'Shabnam-Light.woff2', 400: 'Shabnam.woff2', 500: 'Shabnam-Medium.woff2', 700: 'Shabnam-Bold.woff2' }, apache: true, bitstream: true,
+      // The em dash is in no file; the en dash only in Thin and Medium.
+      missing: w => w === 100 || w === 500 ? ['\u2014'] : ['\u2013', '\u2014'] },
     { id: 'parastoo', name: 'Parastoo', fa: 'پرستو', source: 'https://github.com/rastikerdar/parastoo-font', files: { 400: 'Parastoo.woff2', 700: 'Parastoo-Bold.woff2' } },
-    { id: 'gandom', name: 'Gandom', fa: 'گندم', source: 'https://github.com/rastikerdar/gandom-font', files: { 400: 'Gandom.woff2' }, apache: true },
+    { id: 'gandom', name: 'Gandom', fa: 'گندم', source: 'https://github.com/rastikerdar/gandom-font', files: { 400: 'Gandom.woff2' }, apache: true, bitstream: true },
     { id: 'lalezar', name: 'Lalezar', fa: 'لاله‌زار', source: 'https://github.com/BornaIz/Lalezar', files: { 400: 'Lalezar-Regular.woff2' } },
-    { id: 'markazi-text', name: 'Markazi Text', fa: 'مرکزی', source: 'https://github.com/BornaIz/markazitext', range: [400, 700], file: 'MarkaziText-Variable.woff2', missing: ['\u066A', '\u06C0'] },
+    { id: 'markazi-text', name: 'Markazi Text', fa: 'مرکزی', source: 'https://github.com/BornaIz/markazitext', range: [400, 700], file: 'MarkaziText-Variable.woff2', missing: () => ['\u066A', '\u06C0'] },
     { id: 'noto-naskh-arabic', name: 'Noto Naskh Arabic', fa: 'نوتو نسخ', source: 'https://github.com/notofonts/arabic', range: [400, 700], file: 'NotoNaskhArabic-Variable.woff2' },
   ];
 
@@ -312,7 +314,8 @@
     const file = fileFor(font, asked), weight = weightFor(font, asked);
     return `/* ${font.name}, SIL Open Font License 1.1. ${font.source}
    Keep ${file} in the same folder as this CSS. The last line of the rule limits
-   the font to Persian text; delete that line to use it for English too. */
+   the font to Persian text; delete that line to use it for English too.
+   Mark the page lang="fa": some fonts draw Persian number marks only then. */
 @font-face {
   font-family: "${font.name}";
   src: url("${file}") format("woff2");
@@ -358,11 +361,13 @@ body {
       code: 'دیدن کد CSS',
       license: 'مجوز SIL OFL 1.1',
       apache: 'مجوز حروف لاتین (Apache 2.0)',
+      bitstream: 'مجوز Bitstream Vera',
+      of: '، ',
       source: 'منبع اصلی',
       other: (asked, shown) => 'این فونت وزن ' + asked + ' ندارد؛ وزن ' + shown + ' نشان داده شده و دانلود می‌شود.',
       missing: chars => 'این فونت این نویسه‌ها را ندارد و با فونت دیگری دیده می‌شوند: ' + chars,
       failed: 'فایل این فونت بارگذاری نشد؛ متن بالا با فونت دیگری دیده می‌شود.',
-      footer: 'فونت‌ها از همین سایت بارگذاری می‌شوند و متن شما به جایی فرستاده نمی‌شود.',
+      footer: 'کد CSS کپی‌شده فقط برای متن فارسی است؛ حروف انگلیسی با فونت بعدی صفحه‌ی شما دیده می‌شوند. فونت‌ها از همین سایت بارگذاری می‌شوند و متن شما به جایی فرستاده نمی‌شود.',
     },
     en: {
       title: 'Persian font picker',
@@ -392,11 +397,13 @@ body {
       code: 'Show the CSS',
       license: 'SIL OFL 1.1 license',
       apache: 'Latin letters license (Apache 2.0)',
+      bitstream: 'Bitstream Vera license',
+      of: ', ',
       source: 'Original source',
       other: (asked, shown) => 'This font has no weight ' + asked + '; ' + shown + ' is shown and downloaded.',
       missing: chars => 'This font lacks these characters, so another font draws them: ' + chars,
       failed: 'This font file did not load; the text above is in another font.',
-      footer: 'The fonts load from this site, and your text is not sent anywhere.',
+      footer: 'The copied CSS covers Persian text only; English letters use your page’s next font. The fonts load from this site, and your text is not sent anywhere.',
     },
   };
 
@@ -434,15 +441,16 @@ body {
   }
 
   // ---- Cards ----
-  const failed = new Set();
+  const failed = new Set(); // file names
   const chosen = []; // ids, the older choice first
   const views = [];  // every card on screen, in the list and in the comparison
 
   function makeCard(font, inList) {
-    const view = { font, seen: !inList };
+    const view = { font, seen: false };
     view.name = el('h2', { lang: 'en', dir: 'ltr', textContent: font.name });
     view.faName = el('span', { lang: 'fa', dir: 'rtl', textContent: font.fa });
-    view.sample = el('p', { className: 'sample', dir: 'rtl' });
+    // Its own lang, or under the English page a font skips its Persian forms.
+    view.sample = el('p', { className: 'sample', lang: 'fa', dir: 'rtl' });
     view.note = el('p', { className: 'note', hidden: true });
     view.download = el('a', { className: 'button primary download' });
     view.copy = el('button', { type: 'button', className: 'copy' });
@@ -463,6 +471,10 @@ body {
       view.apache = el('a', { href: pathOf(font, 'Apache-2.0.txt'), target: '_blank', rel: 'noopener' });
       meta.append(view.apache);
     }
+    if (font.bitstream) {
+      view.bitstream = el('a', { href: pathOf(font, 'Bitstream-Vera.txt'), target: '_blank', rel: 'noopener' });
+      meta.append(view.bitstream);
+    }
     view.root = el('article', { className: 'card' }, head, view.sample, view.note,
       el('div', { className: 'actions' }, view.download, view.copy), view.details, meta);
     view.root.dataset.font = font.id;
@@ -479,9 +491,12 @@ body {
     // file is not fetched.
     if (view.seen) {
       view.sample.style.fontFamily = `"fp-${font.id}", sans-serif`;
-      document.fonts.load(`${shown} 1em "fp-${font.id}"`, 'ا').catch(() => {
-        if (!failed.has(font.id)) { failed.add(font.id); views.filter(v => v.font === font).forEach(paintNote); }
-      });
+      const settle = bad => {
+        if (failed.has(file) === bad) return;
+        failed[bad ? 'add' : 'delete'](file);
+        views.filter(v => v.font === font).forEach(paintNote);
+      };
+      document.fonts.load(`${shown} 1em "fp-${font.id}"`, 'ا').then(() => settle(false), () => settle(true));
     }
     view.download.href = pathOf(font, file);
     view.download.download = file;
@@ -490,12 +505,12 @@ body {
   }
   function paintNote(view) {
     const asked = +$('weight').value, shown = weightFor(view.font, asked);
-    const problem = failed.has(view.font.id);
+    const problem = failed.has(fileFor(view.font, asked));
     view.note.className = 'note' + (problem ? ' problem' : '');
     const said = [];
     if (problem) said.push(t('failed'));
     else {
-      if (view.font.missing) said.push(t('missing')(view.font.missing.join(' ')));
+      if (view.font.missing) said.push(t('missing')(view.font.missing(shown).join(' ')));
       if (shown !== asked) said.push(t('other')(num(asked), num(shown)));
     }
     view.note.textContent = said.join(' ');
@@ -508,6 +523,12 @@ body {
     view.license.textContent = t('license');
     view.source.textContent = t('source');
     if (view.apache) view.apache.textContent = t('apache');
+    if (view.bitstream) view.bitstream.textContent = t('bitstream');
+    // Ten cards have the same buttons; a list of them must say which font.
+    view.root.setAttribute('aria-label', nameOf(view.font));
+    for (const node of [view.download, view.copy, view.license, view.source, view.apache, view.bitstream]) {
+      if (node) node.setAttribute('aria-label', node.textContent + t('of') + nameOf(view.font));
+    }
     if (view.check) {
       view.checkText.textContent = t('compare');
       view.check.setAttribute('aria-label', t('compareName')(nameOf(view.font)));
@@ -515,10 +536,10 @@ body {
   }
 
   let said = 0;
-  function say(text) {
+  function say(text, stays) {
     clearTimeout(said);
     $('status').textContent = text;
-    said = setTimeout(() => { $('status').textContent = ''; }, 4000);
+    if (!stays) said = setTimeout(() => { $('status').textContent = ''; }, 4000);
   }
   async function copy(view) {
     try {
@@ -527,17 +548,19 @@ body {
     } catch (e) {
       view.details.open = true;
       getSelection().selectAllChildren(view.code);
-      say(t('copyFailed'));
+      say(t('copyFailed'), true);
     }
   }
 
   // ---- Lazy loading ----
   const listViews = FONTS.map(font => makeCard(font, true));
+  let watcher = null;
   $('fonts').append(...listViews.map(v => v.root));
   if ('IntersectionObserver' in window) {
-    const watcher = new IntersectionObserver(entries => {
+    watcher = new IntersectionObserver(entries => {
       for (const entry of entries) {
-        const view = listViews.find(v => v.root === entry.target);
+        const view = views.find(v => v.root === entry.target);
+        if (!view) continue;
         view.near = entry.isIntersecting;
         if (view.near && !view.seen) { view.seen = true; paint(view); }
       }
@@ -549,7 +572,7 @@ body {
   // A new weight needs other files. A card that has scrolled away forgets its
   // font, so those are not fetched until it is looked at again.
   function reweigh() {
-    for (const view of listViews) {
+    for (const view of views) {
       if (view.near === false && view.seen && !view.font.range) {
         view.seen = false;
         view.sample.style.fontFamily = '';
@@ -568,11 +591,18 @@ body {
     renderCompare();
   }
   function renderCompare() {
-    for (const view of compared) views.splice(views.indexOf(view), 1);
+    for (const view of compared) {
+      views.splice(views.indexOf(view), 1);
+      if (watcher) watcher.unobserve(view.root);
+    }
     compared = chosen.length === 2 ? chosen.map(id => makeCard(FONTS.find(f => f.id === id), false)) : [];
     $('columns').replaceChildren(...compared.map(v => v.root));
     $('compare').hidden = !compared.length;
-    compared.forEach(v => { label(v); paint(v); });
+    compared.forEach(v => {
+      if (watcher) watcher.observe(v.root); else v.seen = true;
+      label(v);
+      paint(v);
+    });
     for (const view of listViews) {
       view.check.checked = chosen.includes(view.font.id);
       view.root.classList.toggle('chosen', view.check.checked);
@@ -590,7 +620,13 @@ body {
   if ('IntersectionObserver' in window) {
     new IntersectionObserver(([entry]) => { comparisonSeen = entry.isIntersecting; paintBar(); }).observe($('compare'));
   }
-  const clearChoice = () => { chosen.length = 0; renderCompare(); };
+  // The pressed button hides itself; leave the focus on the last choice.
+  const clearChoice = () => {
+    const last = listViews.find(v => v.font.id === chosen[chosen.length - 1]);
+    chosen.length = 0;
+    renderCompare();
+    if (last) last.check.focus();
+  };
   $('clear').addEventListener('click', clearChoice);
   $('closeCompare').addEventListener('click', clearChoice);
   $('show').addEventListener('click', () => {

@@ -3049,7 +3049,7 @@ async function mockCdn(page) {
       assert(links.some(h => h === 'fonts/' + id + '/OFL.txt') && links.some(h => h.startsWith('https://github.com/')), id + ' links: ' + links);
       for (const href of links.filter(h => h.startsWith('fonts/'))) {
         const file = path.join(ROOT, 'fa-font-picker', href);
-        assert(/SIL OPEN FONT LICENSE|Apache License/.test(fs.readFileSync(file, 'utf8')), href);
+        assert(/SIL OPEN FONT LICENSE|Apache License|Bitstream Vera/.test(fs.readFileSync(file, 'utf8')), href);
       }
     }
     eq(page.outside.join(), '', 'requests outside the site');
@@ -3085,7 +3085,7 @@ async function mockCdn(page) {
     await page.__ctx.close();
   });
 
-  test('font picker: in every font and weight, half-spaces and Persian digits come from that font and do not join', async () => {
+  test('font picker: in every font, half-spaces and Persian digits come from that font and do not join', async () => {
     const page = await openFonts();
     const ids = await fontIds(page);
     await page.fill('#text', 'می\u200cخواهم کتاب\u200cها خانه\u200cی ۰۱۲۳۴۵۶۷۸۹ ۲۵٬۰۰۰٫۵ «؟؛،»');
@@ -3113,13 +3113,66 @@ async function mockCdn(page) {
     await page.__ctx.close();
   });
 
+  test('font picker: a sample looks the same under the Persian and the English page', async () => {
+    const shots = [];
+    for (const lang of ['fa', 'en']) {
+      const page = await openFonts({ lang });
+      await page.fill('#text', '۲۵٬۰۰۰٫۵');
+      await showCard(page, 'noto-naskh-arabic');
+      shots.push(await page.locator(card('noto-naskh-arabic') + ' .sample').screenshot());
+      await page.__ctx.close();
+    }
+    assert(shots[0].equals(shots[1]), 'the number marks change with the page language');
+  });
+
+  test('font picker: a load failure is forgotten once another file loads', async () => {
+    const page = await openFonts();
+    await page.__ctx.route('**/Sahel.woff2', route => route.abort());
+    await page.locator(card('sahel')).scrollIntoViewIfNeeded();
+    await page.waitForSelector(card('sahel') + ' .note.problem');
+    await page.fill('#weight', '700');
+    await showCard(page, 'sahel');
+    await page.waitForSelector(card('sahel') + ' .note.problem', { state: 'detached' });
+    await page.__ctx.close();
+  });
+
+  test('font picker: compared cards off screen fetch nothing, and ending keeps the focus', async () => {
+    const page = await openFonts({ width: 390 });
+    for (const id of ['sahel', 'samim']) await page.check(card(id) + ' input');
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.waitForTimeout(300);
+    await page.fill('#weight', '700');
+    await page.waitForTimeout(300);
+    assert(!page.fetched.includes('Samim-Bold.woff2'), 'fetched off screen: ' + page.fetched);
+    await page.focus('#closeCompare');
+    await page.keyboard.press('Enter');
+    eq(await page.evaluate(() => document.activeElement.closest('[data-font]')?.dataset.font), 'samim', 'focus');
+    await page.__ctx.close();
+  });
+
+  test('font picker: each button says its font, and a copy failure stays on screen', async () => {
+    const page = await openFonts();
+    eq(await page.getByRole('button', { name: 'Copy CSS, Sahel', exact: true }).count(), 1, 'copy button name');
+    eq(await page.getByRole('link', { name: 'Download WOFF2, Gandom', exact: true }).count(), 1, 'download name');
+    await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('no')); });
+    await page.click(card('vazirmatn') + ' .copy');
+    await page.waitForTimeout(4500);
+    assert((await page.textContent('#status')).includes('Could not copy'), 'the failure message went away');
+    await page.__ctx.close();
+  });
+
   test('font picker: a card names exactly the Persian characters its font lacks', async () => {
     const page = await openFonts();
     const ids = await fontIds(page);
     // Alef to ya, digits, separators, punctuation and the hamza forms Persian uses.
-    const chars = [...'\u0627\u0622\u0623\u0624\u0626\u0621\u0628\u067E\u062A\u062B\u062C\u0686\u062D\u062E\u062F\u0630\u0631\u0632\u0698\u0633\u0634\u0635\u0636\u0637\u0638\u0639\u063A\u0641\u0642\u06A9\u06AF\u0644\u0645\u0646\u0648\u0647\u06CC\u06C0\u064B\u064E\u064F\u0650\u0651\u0654\u0640\u066A\u066B\u066C\u060C\u061B\u061F\u00AB\u00BB\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9'];
+    const chars = [...'\u0627\u0622\u0623\u0624\u0626\u0621\u0628\u067E\u062A\u062B\u062C\u0686\u062D\u062E\u062F\u0630\u0631\u0632\u0698\u0633\u0634\u0635\u0636\u0637\u0638\u0639\u063A\u0641\u0642\u06A9\u06AF\u0644\u0645\u0646\u0648\u0647\u06CC\u06C0\u064B\u064E\u064F\u0650\u0651\u0654\u0640\u066A\u066B\u066C\u060C\u061B\u061F\u00AB\u00BB\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9\u2013\u2014\u2026'];
     let checked = 0;
     for (const id of ids) {
+      await showCard(page, id);
+      // Each file once: every weight of a static font is its own set of glyphs.
+      const weights = await page.evaluate(id => Object.keys(window.fontPicker.FONTS.find(f => f.id === id).files || { 400: 0 }).map(Number), id);
+      for (const weight of weights) {
+      await page.fill('#weight', String(weight));
       await showCard(page, id);
       const lacking = [];
       for (const ch of chars) {
@@ -3127,10 +3180,14 @@ async function mockCdn(page) {
         const drawn = await drawnWith(page, card(id) + ' .sample');
         if (!drawn.every(f => f.isCustomFont)) lacking.push(ch);
       }
-      const said = await page.evaluate(id => window.fontPicker.FONTS.find(f => f.id === id).missing || [], id);
-      eq(lacking.sort().join(' '), said.slice().sort().join(' '), id);
+      const said = await page.evaluate(([id, w]) => {
+        const font = window.fontPicker.FONTS.find(f => f.id === id);
+        return font.missing ? font.missing(w) : [];
+      }, [id, weight]);
+      eq(lacking.sort().join(' '), said.slice().sort().join(' '), id + ' ' + weight);
       const note = await page.textContent(card(id) + ' .note');
       assert(said.every(c => note.includes(c)), id + ' note: ' + note);
+      }
       checked++;
     }
     eq(checked, 10, 'fonts checked');

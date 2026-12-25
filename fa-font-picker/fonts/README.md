@@ -2,7 +2,9 @@
 
 All are under the SIL Open Font License 1.1 with no Reserved Font Name; the license
 text of each is beside its files (`OFL.txt`). Taken 2026-12-25 from the authors' own
-releases or repositories. `Apache-2.0.txt` is there where the license file says the
+releases or repositories. Samim, Shabnam and Gandom also carry the Bitstream Vera license inside their files
+(`Bitstream-Vera.txt`); Sahel's and Parastoo's metadata only says they are based on DejaVu.
+`Apache-2.0.txt` is there where the license file says the
 non-Arabic glyphs come from an Apache-licensed font.
 
 | Folder | Source | Version | File in this repo |
@@ -18,4 +20,5 @@ non-Arabic glyphs come from an Apache-licensed font.
 | markazi-text | https://github.com/BornaIz/markazitext | master | `fonts/variable/MarkaziText[wght].ttf` compressed to WOFF2 with fontTools |
 | noto-naskh-arabic | https://github.com/notofonts/arabic | NotoNaskhArabic-v2.021 release | `googlefonts/variable-ttf` compressed to WOFF2 with fontTools |
 
-Compressing to WOFF2 with fontTools changes the container, not the glyphs or tables.
+Compressing with fontTools keeps every glyph; Markazi Text lost only its signature
+table (`DSIG`).
