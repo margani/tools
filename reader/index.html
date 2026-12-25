@@ -868,7 +868,7 @@
   // Alef maksura (U+0649) stays: it is a letter of its own in Arabic words (#35).
   // So do addresses, link targets and code, where another letter is another thing.
   // The lookbehinds keep it from retrying at every letter of a long word (#46).
-  const VERBATIM = /`[^`\n]+`|\]\([^)\s]*\)|^ {0,3}\[[^\]\n]+\]:[ \t]*\S+|(?:(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/|www\.|(?<![\w.-])[\w-]+(?:\.[\w-]+)+\/)(?:[^\s()>\]]|\([^\s()]*\))*/gim;
+  const VERBATIM = /`[^`\n]+`|\]\((?:[^)\s\]]|\](?!\())*\)|^ {0,3}\[[^\]\n]+\]:[ \t]*\S+|(?:(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/|www\.|(?<![\w.-])[\w-]+(?:\.[\w-]+)+\/)(?:[^\s()>\]]|\([^\s()]*\))*/gim;
   function normalise(text) {
     if (!fixLetters.checked) return text;
     const fix = s => s.replace(/\u064A/g, '\u06CC').replace(/\u0643/g, '\u06A9');

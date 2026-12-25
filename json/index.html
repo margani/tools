@@ -990,7 +990,7 @@
     const parts = [];
     let from = 0;
     if (RTL.test(text)) {
-      for (const m of text.matchAll(/"(?:[^"\\]|\\.)*"/g)) {
+      for (const m of text.matchAll(/"[^"\\]*(?:\\.[^"\\]*)*(?:"|\\?$)/g)) {
         if (!RTL.test(m[0])) continue;
         const b = document.createElement('bdi');
         b.textContent = m[0];
