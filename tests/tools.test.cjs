@@ -2531,6 +2531,25 @@ async function mockCdn(page) {
     eq(await page.evaluate(() => JSON.parse(window.__copied).msg.length), value.length, 'copied value');
   });
 
+  test('json compact view shortens long Persian strings only (#54)', async () => {
+    const page = await open('/json/index.html?lang=en');
+    const view = async value => {
+      await page.fill('#input', JSON.stringify(value));
+      await page.check('input[name=view][value=text]');
+      await page.check('input[name=indent][value="0"]');
+      return [await page.textContent('#text'), await page.textContent('#textCut')];
+    };
+    const word = '\u0633\u0644\u0627\u0645';
+    const records = Array.from({ length: 2000 }, (_, i) => ({ id: i, name: word.repeat(3) }));
+    const [plain, none] = await view(records);
+    eq(plain, JSON.stringify(records), 'records');
+    eq(none, '', 'note');
+    const long = 'x' + '\ud83d\ude00'.repeat(15000) + word;
+    const [cut, note] = await view([long, 1]);
+    assert(cut.endsWith('\u2026",1]') && !/[\ud800-\udbff](?![\udc00-\udfff])/.test(cut), 'shortened string');
+    assert(/Strings longer/.test(note), 'note: ' + note);
+  });
+
   for (const { name, fn } of tests) {
     try { await fn(); passed++; console.log('ok   ' + name); }
     catch (e) { failed++; console.log('FAIL ' + name + '\n     ' + e.message.split('\n')[0]); }
