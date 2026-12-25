@@ -206,7 +206,7 @@
 
   // ---------- fixes ----------
   // Tags, override blocks and addresses are cut out before any fix sees the line.
-  const PROTECTED = /(<\/?[A-Za-z][^<>]*>|\{[^{}]*\}|\\[Nnh]|&#?[A-Za-z0-9]+;|(?:https?:\/\/|www\.)[A-Za-z0-9\-._~:\/?#\[\]@!$&'()*+,;=%]*)/;
+  const PROTECTED = /(<\/?[A-Za-z][^<>]*>|\{[^}]*\}|\\[Nnh]|&#?[A-Za-z0-9]+;|(?:https?:\/\/|www\.)[A-Za-z0-9\-._~:\/?#\[\]@!$&'()*+,;=%]*)/;
   const BIDI = '\\u200E\\u200F\\u202A-\\u202E';
   const FORMS = '\uFB50-\uFDFF\uFE70-\uFEFC';
   const PERSIAN = new RegExp('[\\u0621-\\u063A\\u0641-\\u064A\\u066E-\\u06D3\\u06FA-\\u06FF' + FORMS + ']');
@@ -281,7 +281,7 @@
     // Closing tags may be stepped over; an address or a note ends the line, and
     // where the sign belongs then is a guess.
     while (last > first && empty(parts[last])) {
-      if (!/^(?:<|\{\\)/.test(parts[last - 1])) return 0;
+      if (!/^(?:<|\{\\|\\h)/.test(parts[last - 1])) return 0;
       last -= 2;
     }
     const rest = parts[first].slice(m[0].length);
@@ -320,19 +320,25 @@
       line = next;
     }
   }
+  // Blocks, spaces and hard spaces at the start, and spaces at the end.
+  const HEAD = /^(?:\s|\\h|\{[^}]*\})*/, TAIL = /(?:\s|\\h)*$/;
+  function edges(line) {
+    const head = HEAD.exec(line)[0], rest = line.slice(head.length);
+    const tail = TAIL.exec(rest)[0];
+    return [head, rest.slice(0, rest.length - tail.length), tail];
+  }
   function unmarkOnce(line) {
     if (!PERSIAN.test(visible(split(line)))) return line;
-    const head = /^(?:\{[^{}]*\})*/.exec(line)[0];
-    let body = line.slice(head.length);
+    let [head, body, tail] = edges(line);
     while (wrapped(body)) body = body.slice(1, -1);
     const parts = split(body);
     if (!balanced(visible(parts))) eachText(parts, s => s.replace(EMBEDDINGS, ''));
-    return head + parts.join('').replace(EDGE_MARKS, '');
+    return head + parts.join('').replace(EDGE_MARKS, '') + tail;
   }
   function addMarks(line) {
     if (!PERSIAN.test(visible(split(line)))) return line;
-    const head = /^(?:\{[^{}]*\})*/.exec(line)[0];
-    return head + RLE + line.slice(head.length) + PDF;
+    const [head, body, tail] = edges(line);
+    return head + RLE + body + PDF + tail;
   }
 
   // Half of a tag that runs over two lines: anything added would land inside it.
@@ -428,7 +434,7 @@
     let inside = false, columns = null;
     all.forEach((line, i) => {
       const bare = line.replace(/[\r\n]+$/, '');
-      const section = /^\s*\[([^\]]*)\]\s*$/.exec(bare);
+      const section = /^\s*\[(script info|v4\+? styles\+?|events|fonts|graphics|aegisub [^\]]*)\]\s*$/i.exec(bare);
       if (section) {
         inside = section[1].trim().toLowerCase() === 'events';
         columns = null;
@@ -453,26 +459,32 @@
   // The Text cut into what is seen as a line, at the odd places what must stay
   // as it is: \N and \n, and drawings ({\p1} m 0 0 ... {\p0}), which are
   // coordinates, not words.
-  function assParts(text) {
+  function assParts(text, soft) {
+    // \n is a space, not a break, unless the wrap style is 2.
+    const q = [...text.matchAll(/\\q(\d)/g)].pop();
+    const breaks = (q ? q[1] === '2' : soft) ? /^\\[Nn]$/ : /^\\N$/;
     const parts = [''];
     let drawing = false;
-    text.split(/(\{[^{}]*\}|\\[Nn])/).forEach((token, n) => {
+    text.split(/(\{[^}]*\}|\\[Nn])/).forEach((token, n) => {
       const was = drawing;
       if (n % 2 && token[0] === '{') {
-        for (const m of token.matchAll(/\\p(\d+)/g)) drawing = Number(m[1]) > 0;
+        // Also \p 1 and \p(1); a bare \p is \p0. Not \pos or \pbo.
+        for (const m of token.matchAll(/\\p(?![A-Za-z])\s*\(?\s*(\d*)/g)) drawing = Number(m[1]) > 0;
       }
-      const keep = was || drawing || (n % 2 === 1 && token[0] === '\\');
+      const keep = was || drawing || (n % 2 === 1 && breaks.test(token));
       if (keep !== (parts.length % 2 === 0)) parts.push('');
       parts[parts.length - 1] += token;
     });
     return parts;
   }
+  const wrapsSoft = all => all.some(l => /^\s*WrapStyle\s*:\s*2\s*$/i.test(l.replace(/[\r\n]+$/, '')));
   const spoken = parts => parts.filter((_, n) => n % 2 === 0).map(p => visible(split(p))).join(' ');
   function fixAss(text, options) {
     const all = lines(text);
     const changes = [], totals = { letters: 0, punct: 0, rtl: 0, zwnj: 0, digits: 0 };
+    const soft = wrapsSoft(all);
     assEvents(all).forEach((event, number) => {
-      const parts = assParts(event.text);
+      const parts = assParts(event.text, soft);
       const words = spoken(parts);
       // A number alone in an English event is English.
       const own = /[A-Za-z]/.test(words) && !PERSIAN.test(words) ? { ...options, digits: false } : options;
@@ -484,6 +496,8 @@
       }
       const out = parts.join('');
       if (out === event.text) return;
+      // The count says "lines", as the list does: one event, one line.
+      if (counts.rtl > 1) counts.rtl = 1;
       for (const k in counts) totals[k] += counts[k];
       changes.push({ cue: String(number + 1), time: event.time, before: event.text, after: out, fixes: Object.keys(counts).filter(k => counts[k]) });
       all[event.i] = event.prefix + out + /[\r\n]*$/.exec(all[event.i])[0];
@@ -678,8 +692,9 @@
   }
   // In a right-to-left line a tag such as {\an8} or </i> comes out scrambled,
   // so each one is shown as its own left-to-right piece.
-  const lineText = line => el('span', {}, ...split(line).map((part, i) =>
-    i % 2 ? el('bdi', { dir: 'ltr', className: 'code', textContent: part }) : part));
+  const cutDrawings = line => line.replace(/(\bm -?\d[^{}]{40})[^{}]{8,}/g, '$1\u2026');
+  const lineText = line => el('span', {}, ...split(cutDrawings(line)).map((part, i) =>
+    i % 2 ? el('bdi', { dir: 'ltr', className: 'code', textContent: part.length > 40 ? part.slice(0, 40) + '\u2026' : part }) : part));
   const onlyMarks = change => change.fixes.length === 1 && change.fixes[0] === 'rtl';
 
   function renderChanges(file) {
@@ -733,7 +748,7 @@
     const found = rows.find(row => /[^\x00-\x7F]/.test(row)) ?? rows[0];
     const download = el('button', { type: 'button', className: 'primary', textContent: t('download') });
     download.addEventListener('click', () => {
-      save(new Blob([outputBytes(file.result.text)], { type: 'text/plain' }), outputName(file.name));
+      save(new Blob([outputBytes(file.result.text)], { type: 'application/octet-stream' }), outputName(file.name));
       file.saved = true;
       tellParent();
     });

@@ -2850,7 +2850,7 @@ async function mockCdn(page) {
     const inner = a + ' ' + LRE + 'C++' + PDF + ' ' + a;
     await fixCases(page, only('rtl'), [
       [inner, RLE + inner + PDF], [RLE + '.' + a + PDF, RLE + '.' + a + PDF], [RLE + a + PDF + ' John', RLE + RLE + a + PDF + ' John' + PDF],
-      ['{\\a' + LRE + '} ' + RLE + a, '{\\a' + LRE + '}' + RLE + ' ' + a + PDF],
+      ['{\\a' + LRE + '} ' + RLE + a, '{\\a' + LRE + '} ' + RLE + a + PDF],
     ]);
     await fixCases(page, ALL, [[RLE + '.' + a + PDF, RLE + a + '.' + PDF]]);
     const n = await page.evaluate(l => window.subtitleFixer.fixLine(l, { rtl: true }).counts.rtl, a + ' ' + RLE + 'John' + PDF + PDF);
@@ -2897,7 +2897,7 @@ async function mockCdn(page) {
     const cases = [
       ['.' + y + ', ' + y, RLE + Y + ', ' + Y + '.' + PDF],
       ['{\\an8}.' + a + '\\N!' + a, '{\\an8}' + RLE + a + '.' + PDF + '\\N' + RLE + a + '!' + PDF],
-      ['{\\i1}' + y + '{\\i0}\\n' + y + '\\h' + y, '{\\i1}' + RLE + Y + '{\\i0}' + PDF + '\\n' + RLE + Y + '\\h' + Y + PDF],
+      ['{\\i1}' + y + '{\\i0}\\n' + y + '\\h' + y, '{\\i1}' + RLE + Y + '{\\i0}\\n' + Y + '\\h' + Y + PDF],
       ['{\\p1}m 0 0 l 10 10{\\p0}', '{\\p1}m 0 0 l 10 10{\\p0}'],
       ['{\\p1}m 0 0 l 10 10{\\p0}' + a + ' 5', '{\\p1}m 0 0 l 10 10{\\p0}' + RLE + a + ' \u06F5' + PDF],
       ['{\\pos(10,20)\\fn' + y + ' Font}{\\k50}' + y, '{\\pos(10,20)\\fn' + y + ' Font}{\\k50}' + RLE + Y + PDF],
@@ -2910,6 +2910,55 @@ async function mockCdn(page) {
     eq(out.changes[0].cue, '1', 'event number');
     const again = await fixAss(page, out.text, ALL);
     eq(again.changes.length === 0 && again.text === out.text, true, 'second run');
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: ASS blocks, drawings, edge spaces and soft breaks follow libass', async () => {
+    const page = await openSubs();
+    const a = S.salam, y = S.arabicY, Y = S.persianY;
+    const text = async (events, head) => (await fixAss(page, (head || '') + assFile(events.map(e => EV + e)), ALL)).text;
+    const same = [
+      '{\\pos(300, 100){\\b1}a',
+      '{\\fn' + y + ' {\\b1}a',
+      '{\\p 1}m 0 0 l 100 0{\\p0}',
+      '{\\p(1)}m 0 0 l 100 0{\\p(0)}',
+      '{\\p1{\\bord0}m 0 0 l 100 0{\\p0}',
+    ];
+    eq(await text(same), assFile(same.map(e => EV + e)), 'blocks and drawings');
+    const cases = [
+      [' ' + a + ' \\N ' + a + ' ', ' ' + RLE + a + PDF + ' \\N ' + RLE + a + PDF + ' '],
+      ['{\\i1} ' + a + '{\\i0} ', '{\\i1} ' + RLE + a + '{\\i0}' + PDF + ' '],
+      ['{\\p1}m 0 0{\\p0}\\h' + a, '{\\p1}m 0 0{\\p0}\\h' + RLE + a + PDF],
+      ['.' + a + '\\h', RLE + a + '.' + PDF + '\\h'],
+      ['.' + a + '\\n' + a, RLE + a + '\\n' + a + '.' + PDF],
+      ['{\\p}' + y, '{\\p}' + RLE + Y + PDF],
+      [S.mi + ' ' + S.ravam, RLE + S.mi + ZW + S.ravam + PDF],
+      ['{\\q2}.' + a + '\\n' + a, '{\\q2}' + RLE + a + '.' + PDF + '\\n' + RLE + a + PDF],
+    ];
+    eq(await text(cases.map(c => c[0])), assFile(cases.map(c => EV + c[1])), 'lines');
+    const wrap = '[Script Info]\r\nWrapStyle: 2\r\n';
+    eq(await text(['.' + a + '\\n' + a], wrap), wrap + assFile([EV + RLE + a + '.' + PDF + '\\n' + RLE + a + PDF]), 'wrap style 2');
+    // A bracketed sound effect on a stray line is not a section.
+    const stray = await fixAss(page, assFile(['[' + a + ']', EV + y]), ALL);
+    eq(stray.changes.length, 1, 'events after a stray bracketed line');
+    const two = await fixAss(page, assFile([EV + a + '\\N' + a]), ALL);
+    eq(two.totals.rtl, 1, 'lines counted for RTL');
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: a long drawing is cut in the preview and files download as plain bytes', async () => {
+    const page = await openSubs();
+    const draw = '{\\p1}m 0 0 ' + 'l 10 10 '.repeat(40) + '{\\p0}';
+    await page.evaluate(() => {
+      const make = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = blob => { window.lastType = blob.type; return make(blob); };
+    });
+    await page.setInputFiles('#file', { name: 'd.ass', mimeType: 'text/plain', buffer: Buffer.from(assFile([EV + draw + S.arabicY])) });
+    await page.waitForSelector('.change');
+    const shown = await page.textContent('.line.before span');
+    assert(shown.length < 80 && shown.includes('\u2026'), 'drawing not cut: ' + shown.length);
+    await downloaded(page, '.file button:has-text("Download")');
+    eq(await page.evaluate(() => window.lastType), 'application/octet-stream', 'type');
     await page.__ctx.close();
   });
 
