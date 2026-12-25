@@ -9,7 +9,7 @@ const path = require('path');
 const { chromium } = require('playwright');
 
 const ROOT = path.resolve(__dirname, '..');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.js': 'text/javascript' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.js': 'text/javascript', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 
 let passed = 0, failed = 0, planned = 0;
 const tests = [];
@@ -903,7 +903,7 @@ async function mockCdn(page) {
     const context = await browser.newContext();
     const page = await context.newPage();
     await page.goto(other + '/index.html');
-    for (const tool of ['pwd-gen', 'azure-logs', 'reader', 'time', 'json', 'subtitle-fixer']) {
+    for (const tool of ['pwd-gen', 'azure-logs', 'reader', 'time', 'json', 'subtitle-fixer', 'fa-font-picker']) {
       const res = await page.evaluate(async src => {
         const f = document.createElement('iframe');
         f.src = src;
@@ -1688,7 +1688,7 @@ async function mockCdn(page) {
   });
 
   // ---------- shared: languages, layout, tabs ----------
-  for (const tool of ['pwd-gen', 'azure-logs', 'reader', 'time', 'json', 'subtitle-fixer']) {
+  for (const tool of ['pwd-gen', 'azure-logs', 'reader', 'time', 'json', 'subtitle-fixer', 'fa-font-picker']) {
     for (const width of [1280, 390]) {
       for (const l of ['fa', 'en']) {
         test(tool + ' ' + l + ' at ' + width + 'px: direction, strings, no horizontal scroll', async () => {
@@ -2291,7 +2291,7 @@ async function mockCdn(page) {
   });
 
   const SITE = 'https://tools.whosane.dev/';
-  const PAGES = ['', 'reader/', 'pwd-gen/', 'azure-logs/', 'time/', 'json/', 'subtitle-fixer/'];
+  const PAGES = ['', 'reader/', 'pwd-gen/', 'azure-logs/', 'time/', 'json/', 'subtitle-fixer/', 'fa-font-picker/'];
   const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
   test('every page has a bilingual static head: description, canonical, hreflang, social tags, icons (#30)', async () => {
@@ -3002,6 +3002,224 @@ async function mockCdn(page) {
     eq(names.join(), 'm.fa.ass,m.fa.ass,m.fa.srt', 'names');
     eq(realErrors(page).length, 0, 'page errors: ' + realErrors(page).join(' | '));
     await page.__ctx.close();
+  });
+
+  // ---------- Persian font picker (#60) ----------
+  const openFonts = async (opts = {}) => {
+    const fetched = [], outside = [];
+    const page = await open('/fa-font-picker/index.html?lang=' + (opts.lang || 'en'), {
+      ...opts,
+      before: p => p.on('request', r => {
+        const url = r.url();
+        if (url.endsWith('.woff2')) fetched.push(url.split('/').pop());
+        if (!url.startsWith(base) && !url.startsWith('data:')) outside.push(url);
+      }),
+    });
+    await page.evaluate(() => document.fonts.ready);
+    return Object.assign(page, { fetched, outside });
+  };
+  // Which fonts Chromium really drew a node with, not what the CSS asked for.
+  async function drawnWith(page, selector) {
+    // Without two frames the protocol can answer for the text the node held before.
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    const cdp = await page.__ctx.newCDPSession(page);
+    await cdp.send('DOM.enable');
+    await cdp.send('CSS.enable');
+    const { root } = await cdp.send('DOM.getDocument');
+    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+    const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
+    await cdp.detach();
+    return fonts;
+  }
+  const card = id => '#fonts [data-font="' + id + '"]';
+  const fontIds = page => page.evaluate(() => window.fontPicker.FONTS.map(f => f.id));
+  async function showCard(page, id) {
+    await page.locator(card(id)).scrollIntoViewIfNeeded();
+    await page.waitForFunction(s => document.querySelector(s).style.fontFamily !== '', card(id) + ' .sample');
+    await page.evaluate(() => document.fonts.ready);
+  }
+
+  test('font picker: ten cards, each with its license file and source, and no request leaves the site', async () => {
+    const page = await openFonts();
+    const ids = await fontIds(page);
+    eq(ids.length, 10, 'fonts');
+    for (const id of ids) {
+      await showCard(page, id);
+      const links = await page.$$eval(card(id) + ' .meta a', els => els.map(a => a.getAttribute('href')));
+      assert(links.some(h => h === 'fonts/' + id + '/OFL.txt') && links.some(h => h.startsWith('https://github.com/')), id + ' links: ' + links);
+      for (const href of links.filter(h => h.startsWith('fonts/'))) {
+        const file = path.join(ROOT, 'fa-font-picker', href);
+        assert(/SIL OPEN FONT LICENSE|Apache License/.test(fs.readFileSync(file, 'utf8')), href);
+      }
+    }
+    eq(page.outside.join(), '', 'requests outside the site');
+    eq(realErrors(page).length, 0, 'page errors: ' + realErrors(page).join(' | '));
+    await page.__ctx.close();
+  });
+
+  test('font picker: a font file is fetched only once its card is seen', async () => {
+    const page = await openFonts({ width: 390 });
+    await page.waitForTimeout(300);
+    assert(page.fetched.includes('Vazirmatn-Variable.woff2'), 'fetched: ' + page.fetched);
+    assert(!page.fetched.some(f => /Noto|Markazi|Lalezar|Gandom/.test(f)), 'fetched too early: ' + page.fetched);
+    await showCard(page, 'noto-naskh-arabic');
+    assert(page.fetched.includes('NotoNaskhArabic-Variable.woff2'), 'not fetched when seen: ' + page.fetched);
+    await page.__ctx.close();
+  });
+
+  test('font picker: the text and the settings reach every card at once', async () => {
+    const page = await openFonts();
+    await page.fill('#text', 'تازه ۱۲۳');
+    const texts = await page.$$eval('.sample', els => els.map(e => e.textContent));
+    eq(texts.length, 10, 'samples');
+    assert(texts.every(t => t === 'تازه ۱۲۳'), 'texts: ' + texts);
+    await page.fill('#size', '40');
+    await page.fill('#leading', '2.5');
+    await page.fill('#weight', '700');
+    await page.check('input[name="tone"][value="dark"]');
+    const styles = await page.$$eval('.sample', els => els.map(e => {
+      const s = getComputedStyle(e);
+      return [s.fontSize, s.lineHeight, s.fontWeight, s.backgroundColor].join(' ');
+    }));
+    assert(styles.length === 10 && styles.every(s => s === '40px 100px 700 rgb(17, 17, 19)'), styles.join(' / '));
+    await page.__ctx.close();
+  });
+
+  test('font picker: in every font and weight, half-spaces and Persian digits come from that font and do not join', async () => {
+    const page = await openFonts();
+    const ids = await fontIds(page);
+    await page.fill('#text', 'می\u200cخواهم کتاب\u200cها خانه\u200cی ۰۱۲۳۴۵۶۷۸۹ ۲۵٬۰۰۰٫۵ «؟؛،»');
+    let checked = 0;
+    for (const id of ids) {
+      await showCard(page, id);
+      const drawn = await drawnWith(page, card(id) + ' .sample');
+      assert(drawn.length && drawn.every(f => f.isCustomFont), id + ' drew with ' + JSON.stringify(drawn));
+      const w = await page.evaluate(async id => {
+        const width = text => {
+          const span = document.body.appendChild(document.createElement('span'));
+          span.style.cssText = 'font: 100px "fp-' + id + '"; white-space: nowrap';
+          span.textContent = text;
+          const got = span.getBoundingClientRect().width;
+          span.remove();
+          return got;
+        };
+        await document.fonts.load('100px "fp-' + id + '"', 'میخواهم');
+        return { split: width('می\u200cخواهم'), parts: width('می') + width('خواهم'), joined: width('میخواهم') };
+      }, id);
+      assert(Math.abs(w.split - w.parts) < 1.5 && Math.abs(w.split - w.joined) > 1.5, id + ' half-space: ' + JSON.stringify(w));
+      checked++;
+    }
+    eq(checked, 10, 'fonts checked');
+    await page.__ctx.close();
+  });
+
+  test('font picker: a card names exactly the Persian characters its font lacks', async () => {
+    const page = await openFonts();
+    const ids = await fontIds(page);
+    // Alef to ya, digits, separators, punctuation and the hamza forms Persian uses.
+    const chars = [...'\u0627\u0622\u0623\u0624\u0626\u0621\u0628\u067E\u062A\u062B\u062C\u0686\u062D\u062E\u062F\u0630\u0631\u0632\u0698\u0633\u0634\u0635\u0636\u0637\u0638\u0639\u063A\u0641\u0642\u06A9\u06AF\u0644\u0645\u0646\u0648\u0647\u06CC\u06C0\u064B\u064E\u064F\u0650\u0651\u0654\u0640\u066A\u066B\u066C\u060C\u061B\u061F\u00AB\u00BB\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9'];
+    let checked = 0;
+    for (const id of ids) {
+      await showCard(page, id);
+      const lacking = [];
+      for (const ch of chars) {
+        await page.evaluate(([s, t]) => { document.querySelector(s).textContent = t; }, [card(id) + ' .sample', ch]);
+        const drawn = await drawnWith(page, card(id) + ' .sample');
+        if (!drawn.every(f => f.isCustomFont)) lacking.push(ch);
+      }
+      const said = await page.evaluate(id => window.fontPicker.FONTS.find(f => f.id === id).missing || [], id);
+      eq(lacking.sort().join(' '), said.slice().sort().join(' '), id);
+      const note = await page.textContent(card(id) + ' .note');
+      assert(said.every(c => note.includes(c)), id + ' note: ' + note);
+      checked++;
+    }
+    eq(checked, 10, 'fonts checked');
+    await page.__ctx.close();
+  });
+
+  test('font picker: the download is the file on screen, byte for byte, for each weight', async () => {
+    const page = await openFonts();
+    for (const [id, weight, file] of [['vazirmatn', 900, 'Vazirmatn-Variable.woff2'], ['sahel', 500, 'Sahel.woff2'], ['shabnam', 200, 'Shabnam-Thin.woff2'], ['gandom', 700, 'Gandom.woff2']]) {
+      await page.fill('#weight', String(weight));
+      await showCard(page, id);
+      const [name, bytes] = await downloaded(page, card(id) + ' .download');
+      eq(name, file, id + ' name at ' + weight);
+      assert(bytes.equals(fs.readFileSync(path.join(ROOT, 'fa-font-picker/fonts', id, file))), id + ' bytes differ');
+      assert(page.fetched.includes(file), id + ' showed another file than ' + file + ': ' + page.fetched);
+    }
+    assert((await page.textContent(card('gandom') + ' .note')).includes('no weight 700'), 'missing weight is not said');
+    await page.__ctx.close();
+  });
+
+  test('font picker: the copied CSS works on a blank page from disk, beside the downloaded file', async () => {
+    const page = await openFonts();
+    await page.__ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const ids = await fontIds(page);
+    const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'fp-'));
+    const blank = await page.__ctx.browser().newContext();
+    const other = await blank.newPage();
+    other.__ctx = blank;
+    let checked = 0;
+    try {
+      for (const id of ids) {
+        await showCard(page, id);
+        await page.click(card(id) + ' .copy');
+        const css = await page.evaluate(() => navigator.clipboard.readText());
+        const [name, bytes] = await downloaded(page, card(id) + ' .download');
+        fs.writeFileSync(path.join(dir, name), bytes);
+        fs.writeFileSync(path.join(dir, id + '.html'), '<!doctype html><meta charset="utf-8"><style>\n' + css + '</style><p id="p" dir="rtl">می\u200cخواهم ۱۲۳۴۵۶۷۸۹۰ «سلام»؟</p><p id="en">Hello</p>');
+        await other.goto(require('url').pathToFileURL(path.join(dir, id + '.html')).href);
+        await other.evaluate(() => document.fonts.ready);
+        const fa = await drawnWith(other, '#p'), en = await drawnWith(other, '#en');
+        assert(fa.length && fa.every(f => f.isCustomFont), id + ' Persian drew with ' + JSON.stringify(fa));
+        assert(en.length && en.every(f => !f.isCustomFont), id + ' unicode-range let English through: ' + JSON.stringify(en));
+        checked++;
+      }
+      eq(checked, 10, 'fonts checked');
+    } finally {
+      await blank.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+    await page.__ctx.close();
+  });
+
+  test('font picker: two chosen fonts stand side by side, and one under the other on a phone', async () => {
+    for (const width of [1280, 390]) {
+      const page = await openFonts({ width });
+      await page.check(card('sahel') + ' input');
+      assert(await page.isHidden('#compare'), 'compared with one font');
+      await page.check(card('samim') + ' input');
+      await page.check(card('gandom') + ' input');
+      eq(await page.$$eval('#columns .card', els => els.map(e => e.dataset.font).join()), 'samim,gandom', 'the newest two');
+      eq(await page.isChecked(card('sahel') + ' input'), false, 'the oldest is unticked');
+      // Down among the cards the bar is the way back up to the comparison.
+      await page.locator(card('noto-naskh-arabic')).scrollIntoViewIfNeeded();
+      await page.click('#show');
+      await page.waitForSelector('#bar', { state: 'hidden' });
+      await page.fill('#text', 'کنار هم');
+      eq(await page.$$eval('#columns .sample', els => els.map(e => e.textContent).join('|')), 'کنار هم|کنار هم', 'compared text');
+      const [a, b] = await page.$$eval('#columns .card', els => els.map(e => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, h: r.height }; }));
+      if (width === 1280) assert(Math.abs(a.y - b.y) < 1 && a.x + 100 < b.x, 'not side by side: ' + JSON.stringify([a, b]));
+      else assert(b.y >= a.y + a.h, 'not stacked: ' + JSON.stringify([a, b]));
+      await noHScroll(page);
+      await page.click('#closeCompare');
+      assert(await page.isHidden('#compare') && await page.isHidden('#bar'), 'still comparing');
+      await page.__ctx.close();
+    }
+  });
+
+  test('font picker: works opened from disk', async () => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const errors = [];
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    await page.goto(require('url').pathToFileURL(path.join(ROOT, 'fa-font-picker/index.html')).href + '?lang=en');
+    page.__ctx = context;
+    await showCard(page, 'vazirmatn');
+    const drawn = await drawnWith(page, card('vazirmatn') + ' .sample');
+    assert(drawn.length && drawn.every(f => f.isCustomFont), 'drew with ' + JSON.stringify(drawn) + ' ' + errors.join(' | '));
+    eq(errors.join(' | '), '', 'console errors');
+    await context.close();
   });
 
   for (const { name, fn } of tests) {

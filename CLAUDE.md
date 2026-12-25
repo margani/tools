@@ -7,7 +7,9 @@ Plain static HTML: no frameworks, no build step, no npm, no CI workflows.
 
 - One tool = one folder with a single self-contained `index.html`: inline CSS and JS.
   The only external resources allowed are Google Fonts and CDN scripts pinned to an
-  exact version.
+  exact version. One exception: `fa-font-picker/` keeps its font files in `fonts/`, each
+  with its license as `OFL.txt` (not `LICENSE`, which `.assetsignore` drops from the site),
+  and loads nothing from outside, Google Fonts included (#60).
 - The UI is bilingual, Persian and English (#14). Every UI string exists in both, in
   the page's `STRINGS` table, and elements carry `data-i18n` (text),
   `data-i18n-aria` or `data-i18n-placeholder` keys. The language sets `<html lang dir>`
@@ -52,6 +54,11 @@ Plain static HTML: no frameworks, no build step, no npm, no CI workflows.
 - Time a page with its box emptied first, and with the web fonts for anything that draws
   long text: replacing a huge textarea costs seconds of its own, and the offline test's
   fallback font is far faster than Vazirmatn (#49, #51, 2026-12-25).
+- Font files (`fa-font-picker`): take each from its original source, check the glyphs before
+  choosing a file (Sahel's variable font has no Latin letters or digits; Markazi Text has no
+  `\u066A`), and ask Chromium which font really drew a character
+  (`CSS.getPlatformFontsForNode`) only after two animation frames, or it answers for the old
+  text (2026-12-25).
 
 ## Tabs (root page)
 
