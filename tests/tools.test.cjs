@@ -2721,6 +2721,7 @@ async function mockCdn(page) {
     await page.waitForSelector('.change');
     eq(await page.textContent('.line.before span'), '.' + S.arabicY, 'before');
     eq(await page.textContent('.line.after span'), RLE + S.persianY + '.' + PDF, 'after');
+    assert(await page.isHidden('#downloadAll'), 'a second download button for one file');
     const chips = await page.$$eval('.chips li', l => l.map(e => e.textContent));
     eq(chips.join('|'), 'Yeh and kaf: 2|Punctuation: 1|RTL marks: 1 lines', 'counts');
     const [name, bytes] = await downloaded(page, '.file button:has-text("Download")');

@@ -107,6 +107,7 @@
   .line b { flex: 0 0 2.6rem; font-weight: 400; font-size: .8rem; color: var(--muted); }
   /* Always right-to-left: a line stored the wrong way round then looks wrong here. */
   .line span { flex: 1 1 0; min-width: 0; direction: rtl; text-align: right; white-space: pre-wrap; }
+  .line .code { font-size: .85em; color: var(--muted); }
   .line.after { background: var(--code-bg); border-radius: 6px; padding-inline: 4px; }
   .only-marks { margin-top: 4px; font-size: .9rem; }
   .more { margin-top: 8px; }
@@ -158,7 +159,7 @@
       <p id="summary" role="status"></p>
       <div class="actions">
         <button type="button" id="clear" data-i18n="clear">پاک کردن</button>
-        <button type="button" class="primary" id="downloadAll"></button>
+        <button type="button" class="primary" id="downloadAll" data-i18n="downloadZip" hidden></button>
       </div>
     </div>
     <div id="files"></div>
@@ -514,6 +515,10 @@
     node.append(...children.filter(c => c !== null));
     return node;
   }
+  // In a right-to-left line a tag such as {\an8} or </i> comes out scrambled,
+  // so each one is shown as its own left-to-right piece.
+  const lineText = line => el('span', {}, ...split(line).map((part, i) =>
+    i % 2 ? el('bdi', { dir: 'ltr', className: 'code', textContent: part }) : part));
   const onlyMarks = change => change.fixes.length === 1 && change.fixes[0] === 'rtl';
 
   function renderChanges(file) {
@@ -539,8 +544,8 @@
         c.cue ? el('span', { textContent: t('cue')(c.cue) }) : null,
         el('bdi', { textContent: c.time, dir: 'ltr' }),
         ...c.fixes.map(f => el('span', { className: 'tag', textContent: t(f) }))),
-      el('div', { className: 'line before' }, el('b', { textContent: t('before') }), el('span', { textContent: c.before })),
-      el('div', { className: 'line after' }, el('b', { textContent: t('after') }), el('span', { textContent: c.after }))))));
+      el('div', { className: 'line before' }, el('b', { textContent: t('before') }), lineText(c.before)),
+      el('div', { className: 'line after' }, el('b', { textContent: t('after') }), lineText(c.after))))));
     if (list.length > file.shown) {
       const more = el('button', { type: 'button', className: 'more', textContent: t('more')(num(list.length - file.shown)) });
       more.addEventListener('click', () => { file.shown += PAGE_LINES; render(); });
@@ -566,7 +571,7 @@
     const all = lines(text);
     const rows = textLines(all);
     const found = rows.find(i => /[^\x00-\x7F]/.test(all[i])) ?? rows[0];
-    const download = el('button', { type: 'button', textContent: t('download') });
+    const download = el('button', { type: 'button', className: 'primary', textContent: t('download') });
     download.addEventListener('click', () => {
       save(new Blob([outputBytes(file.result.text)], { type: 'application/x-subrip' }), outputName(file.name));
       file.saved = true;
@@ -601,7 +606,8 @@
     [...$('files').children].forEach((c, i) => { const list = c.querySelector('.changes'); if (list) list.scrollTop = scrolls[i] || 0; });
     $('results').hidden = !files.length;
     $('summary').textContent = t('summary')(num(files.length), num(files.reduce((n, f) => n + f.result.changes.length, 0)));
-    $('downloadAll').textContent = t(files.length > 1 ? 'downloadZip' : 'download');
+    // One file has its own button on its card.
+    $('downloadAll').hidden = files.length < 2;
     $('status').textContent = problem.map(([key, names]) => t(key)(names)).join(' ');
   }
 
@@ -621,9 +627,7 @@
     });
   }
   $('downloadAll').addEventListener('click', () => {
-    if (!files.length) return;
-    if (files.length === 1) save(new Blob([outputBytes(files[0].result.text)], { type: 'application/x-subrip' }), outputName(files[0].name));
-    else save(zip(zipNames()), 'subtitles.fa.zip');
+    save(zip(zipNames()), 'subtitles.fa.zip');
     for (const f of files) f.saved = true;
     tellParent();
   });
