@@ -2791,7 +2791,7 @@ async function mockCdn(page) {
     const page = await openSubs();
     const a = S.salam, LRE = '\u202A';
     await fixCases(page, only('rtl'), [
-      [RLE + a + PDF + ' John', RLE + a + ' John' + PDF], [LRE + 'John' + PDF + ' ' + a, RLE + 'John ' + a + PDF],
+      [RLE + a + ' John', RLE + a + ' John' + PDF], [LRE + 'John' + PDF + ' ' + a, RLE + LRE + 'John' + PDF + ' ' + a + PDF],
       ['color="#112233">' + a + '</font>', 'color="#112233">' + a + '</font>'], ['<font ' + a, '<font ' + a],
       ['\uFEB3\uFEFC\uFEE1', RLE + '\uFEB3\uFEFC\uFEE1' + PDF],
     ]);
@@ -2832,6 +2832,52 @@ async function mockCdn(page) {
       return [decode(utf16(false)).encoding, decode(utf16(true)).encoding, decode(bad).encoding];
     }, S.salam);
     eq(got.join(), 'utf-16le,utf-16be,utf-8', 'encodings');
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: the text under a damaged timing line is still fixed, the line itself is not', async () => {
+    const page = await openSubs();
+    const times = ['00:00:03, 000 --> 00:00:04, 000', '00;00;03,000 --> 00;00;04,000', '00.00.03,000 --> 00.00.04,000', '00:00:03,000 --&gt; 00:00:04,000'];
+    const inputs = times.map(t => '1\n00:00:01,000 --> 00:00:02,000\nx\n\n2\n' + t + '\n\u0643 5\n');
+    const got = await page.evaluate(([l, o]) => l.map(t => window.subtitleFixer.fixSrt(t, o).text), [inputs, { letters: true, digits: true }]);
+    eq(got.map((t, i) => t === inputs[i].replace('\u0643 5', '\u06A9 \u06F5') ? '' : i).join(''), '', 'wrong results');
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: an inner embedding that is paired stays, and a moved mark is counted', async () => {
+    const page = await openSubs();
+    const a = S.salam, LRE = '\u202A';
+    const inner = a + ' ' + LRE + 'C++' + PDF + ' ' + a;
+    await fixCases(page, only('rtl'), [
+      [inner, RLE + inner + PDF], [RLE + '.' + a + PDF, RLE + '.' + a + PDF], [RLE + a + PDF + ' John', RLE + RLE + a + PDF + ' John' + PDF],
+      ['{\\a' + LRE + '} ' + RLE + a, '{\\a' + LRE + '}' + RLE + ' ' + a + PDF],
+    ]);
+    await fixCases(page, ALL, [[RLE + '.' + a + PDF, RLE + a + '.' + PDF]]);
+    const n = await page.evaluate(l => window.subtitleFixer.fixLine(l, { rtl: true }).counts.rtl, a + ' ' + RLE + 'John' + PDF + PDF);
+    eq(String(n), '1', 'counted');
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: half a tag blocks only what could land inside it', async () => {
+    const page = await openSubs();
+    const a = S.salam;
+    await fixCases(page, ALL, [['<i>.\u0643</i', '<i>.\u06A9</i'], ['\u0643 a<b', '\u06A9 a<b'],
+      ['color=red>' + a + '</font>', 'color=red>' + a + '</font>']]);
+    await fixCases(page, only('punct'), [[':30 ' + a, ':30 ' + a]]);
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: one stray zero byte is not UTF-16, and curly quotes with a bad byte stay UTF-8', async () => {
+    const page = await openSubs();
+    const got = await page.evaluate(() => {
+      const { decode } = window.subtitleFixer;
+      const head = [...new TextEncoder().encode('1\n00:00:01,000 --> 00:00:02,000\n')];
+      const tiny = [...head, 0xD3, 0xE1, 0xC7, 0xE3, 0x0A];
+      const names = [0, 1].map(pad => decode(Uint8Array.from([...tiny, ...Array(pad).fill(32), 0])).encoding);
+      const quoted = Uint8Array.from([...new TextEncoder().encode('Hello \u201Cyou\u201D'), 0xFF]);
+      return [...names, decode(quoted).encoding];
+    });
+    eq(got.join(), 'windows-1256,windows-1256,utf-8', 'encodings');
     await page.__ctx.close();
   });
 

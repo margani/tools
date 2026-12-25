@@ -186,15 +186,15 @@
     for (let i = 0; i < n; i += 2) { if (!bytes[i]) even++; if (!bytes[i + 1]) odd++; }
     // The whole file, and a low bar: a long Persian opening has few zeros, and
     // the 8-bit encodings have none.
-    if (odd > n / 100 && even < odd / 4) return 'utf-16le';
-    if (even > n / 100 && odd < even / 4) return 'utf-16be';
+    if (odd >= 4 && odd > n / 100 && even < odd / 4) return 'utf-16le';
+    if (even >= 4 && even > n / 100 && odd < even / 4) return 'utf-16be';
     // Windows-1256 Persian almost never forms valid UTF-8, so a file that is
     // mostly valid is UTF-8 with a few damaged bytes, not Windows-1256.
     let good = 0, bad = 0;
     for (const ch of new TextDecoder('utf-8').decode(bytes)) {
       if (ch === '\uFFFD') bad++; else if (ch > '\u007F' && ch !== '\uFEFF') good++;
     }
-    return bad === 0 || good > bad * 2 ? 'utf-8' : 'windows-1256';
+    return bad === 0 || good > bad ? 'utf-8' : 'windows-1256';
   }
   function decode(bytes, encoding) {
     const used = encoding || detect(bytes);
@@ -284,7 +284,7 @@
     }
     const rest = parts[first].slice(m[0].length);
     // ".5" is a number, and a dash at the end is a dialogue line stored backwards.
-    if (/[.,]$/.test(m[2]) && new RegExp('^' + DIGITS).test(rest)) return 0;
+    if (/[.,:]$/.test(m[2]) && new RegExp('^' + DIGITS).test(rest)) return 0;
     if (/[-\u2013\u2014]\s*$/.test((last === first ? rest : parts[last]).replace(SPACE_AND_MARKS, ' '))) return 0;
     if (ENDS.test(last === first ? rest : parts[last])) return 0;
     parts[first] = m[1] + rest;
@@ -303,39 +303,53 @@
     return depth === 0;
   }
   // RLE...PDF around the line, after any override block such as {\an8}.
-  const EDGE_MARKS = new RegExp('^[' + BIDI + ']+|[' + BIDI + ']+$', 'g');
+  const EDGE_MARKS = /^[\u200E\u200F]+|[\u200E\u200F]+$/g;
+  const wrapped = body => body.startsWith(RLE) && body.endsWith(PDF) && balanced(visible(split(body.slice(1, -1))));
   // Old marks come off before any fix looks at the line, not after: a mark
-  // between two words would hide them from a fix until the second run. Every
-  // embedding goes, because half a pair left inside would close ours early.
+  // between two words would hide them from a fix until the second run. Our own
+  // wrapper comes off too, so a line wrapped by someone else still gets fixed.
+  // Paired ones inside stay (they keep "C++" the right way round); half a pair
+  // would close ours early.
+  // Until nothing changes: a mark before {\an8} hides the block from the first pass.
   function unmark(line) {
+    for (;;) {
+      const next = unmarkOnce(line);
+      if (next === line) return line;
+      line = next;
+    }
+  }
+  function unmarkOnce(line) {
     if (!PERSIAN.test(visible(split(line)))) return line;
     const head = /^(?:\{[^{}]*\})*/.exec(line)[0];
-    const body = line.slice(head.length);
-    if (body.startsWith(RLE) && body.endsWith(PDF) && balanced(body.slice(1, -1))) return line;
-    return head + body.replace(EMBEDDINGS, '').replace(EDGE_MARKS, '');
+    let body = line.slice(head.length);
+    while (wrapped(body)) body = body.slice(1, -1);
+    const parts = split(body);
+    if (!balanced(visible(parts))) eachText(parts, s => s.replace(EMBEDDINGS, ''));
+    return head + parts.join('').replace(EDGE_MARKS, '');
   }
   function addMarks(line) {
     if (!PERSIAN.test(visible(split(line)))) return line;
     const head = /^(?:\{[^{}]*\})*/.exec(line)[0];
-    const body = line.slice(head.length);
-    return body.startsWith(RLE) && body.endsWith(PDF) ? line : head + RLE + body + PDF;
+    return head + RLE + line.slice(head.length) + PDF;
   }
 
   // Half of a tag that runs over two lines: anything added would land inside it.
-  const HALF_TAG = /<\/?[A-Za-z][^>]*$|^[^<]*="[^"]*"\s*\/?>/;
+  const HALF_TAG = /<\/?[A-Za-z][^>]*$|^[^<>]*=[^<>]*>/;
   function fixLine(line, options) {
-    if (HALF_TAG.test(line)) return { out: line, counts: {} };
-    const parts = split(options.rtl ? unmark(line) : line), counts = {};
+    if (HALF_TAG.test(line)) options = { ...options, punct: false, rtl: false, digits: false };
+    const clean = options.rtl ? unmark(line) : line;
+    const parts = split(clean), counts = {};
+    // Moving a sign across a pair of marks would break the pair.
+    if (options.rtl && visible(parts).search(EMBEDDINGS) >= 0) options = { ...options, punct: false };
     if (options.letters) counts.letters = fixLetters(parts);
     if (options.punct) counts.punct = fixPunct(parts);
     if (options.zwnj) counts.zwnj = fixZwnj(parts);
     if (options.digits) counts.digits = fixDigits(parts);
     let out = parts.join('');
     if (options.rtl) {
-      out = addMarks(out);
-      // Counted when the marks differ from the ones the line came with.
-      const marks = t => (t.match(new RegExp('[' + BIDI + ']', 'g')) || []).join('');
-      counts.rtl = marks(out) === marks(line) ? 0 : 1;
+      const marked = addMarks(out);
+      counts.rtl = marked !== line && (marked !== out || clean !== line) ? 1 : 0;
+      out = marked;
     }
     return { out, counts };
   }
@@ -345,7 +359,8 @@
   const TIMING = /^[\s\u200E\u200F\u202A-\u202E]*\d+:\d{1,2}:\d{1,2}(?:[,.:]\d+)?\s*-+>/;
   const NUMBER = /^[\s\u200E\u200F\u202A-\u202E]*\d+[\s\u200E\u200F\u202A-\u202E]*$/;
   // A timing line too broken for TIMING is still not speech: never rewrite it.
-  const damaged = s => /\d:\s*\d/.test(s) && (/->|\u2192/.test(s) || (/\d:\d.*\d:\d/.test(s) && !/[A-Za-z]/.test(s) && !PERSIAN.test(s)));
+  const ARROW = /\d[^\dA-Za-z]{0,4}(?:-+>|\u2192|-+&gt;)[^\dA-Za-z]{0,4}\d/;
+  const damaged = s => ARROW.test(s) || /\d:\s*\d/.test(s) && (/->|\u2192/.test(s) || (/\d:\d.*\d:\d/.test(s) && !/[A-Za-z]/.test(s) && !PERSIAN.test(s)));
   // Every line with its own ending, so the file goes back together as it was.
   const lines = text => text.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) || [];
   // The indexes of the lines that are cue text; nothing else may change.
@@ -355,7 +370,11 @@
     let inside = false;
     for (let i = 0; i < bare.length; i++) {
       if (TIMING.test(bare[i])) { inside = true; continue; }
-      if (!inside || !bare[i].trim() || damaged(bare[i])) continue;
+      if (damaged(bare[i])) {
+        if (NUMBER.test(bare[i - 1] || '')) inside = true;
+        continue;
+      }
+      if (!inside || !bare[i].trim()) continue;
       if (NUMBER.test(bare[i])) {
         let j = i + 1;
         while (j < bare.length && !bare[j].trim()) j++;
@@ -382,7 +401,7 @@
     for (const i of speech) {
       for (; at < i; at++) {
         const bare = all[at].replace(/[\r\n]+$/, '');
-        if (TIMING.test(bare)) {
+        if (TIMING.test(bare) || (damaged(bare) && NUMBER.test(all[at - 1] || ''))) {
           time = bare.trim();
           const above = (all[at - 1] || '').trim();
           cue = NUMBER.test(above) ? above.replace(SPACE_AND_MARKS, '') : '';
@@ -699,7 +718,8 @@
         const entry = { name: file.name, bytes, encoding: '', saved: false, open: false, marks: false, shown: PAGE_LINES };
         run(entry);
         // A wrong guess must not turn a subtitle away before it can be overridden.
-        const other = !isSrt(entry.decoded.text) && ENCODINGS.find(e => isSrt(decode(bytes, e).text));
+        const readable = isSrt(entry.decoded.text) ? [] : ENCODINGS.map(e => decode(bytes, e)).filter(d => isSrt(d.text));
+        const other = (readable.find(d => !d.damaged) || readable[0] || {}).encoding;
         if (other) { entry.encoding = other; run(entry); }
         if (!isSrt(entry.decoded.text)) { rejected.notSrt.push(file.name); continue; }
         entry.open = !files.length && picked.length === 1;
