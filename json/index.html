@@ -661,7 +661,8 @@
       where: (path, line) => ['مسیر ', path, ' · خط ' + line],
       whereRecord: (path, line, rec) => ['رکورد ' + rec + ' · مسیر ', path, ' · خط ' + line],
       cutAt: n => 'فقط ' + n + ' نویسه‌ی اول نشان داده شده؛ کپی و دانلود همه‌ی متن را می‌دهند.',
-      lineCut: n => 'سطرهای بلندتر از ' + n + ' نویسه کوتاه نشان داده شده‌اند؛ کپی و دانلود همه‌ی متن را می‌دهند.',
+      endCut: 'پایان متن نشان داده نشده است.',
+      stringCut: n => 'رشته‌های بلندتر از ' + n + ' نویسه کوتاه نشان داده شده‌اند؛ کپی و دانلود همه‌ی متن را می‌دهند.',
       valueCutAt: n => 'فقط ' + n + ' نویسه‌ی اول نشان داده شده؛ «کپی مقدار» همه را می‌دهد.',
       searching: 'در حال جستجو…',
       none: 'موردی پیدا نشد',
@@ -735,7 +736,8 @@
       where: (path, line) => ['Path ', path, ' · line ' + line],
       whereRecord: (path, line, rec) => ['Record ' + rec + ' · path ', path, ' · line ' + line],
       cutAt: n => 'Only the first ' + n + ' characters are shown; Copy and Download give all of it.',
-      lineCut: n => 'Lines longer than ' + n + ' characters are shown shortened; Copy and Download give all of it.',
+      endCut: 'The end of the text is not shown.',
+      stringCut: n => 'Strings longer than ' + n + ' characters are shown shortened; Copy and Download give all of it.',
       valueCutAt: n => 'Only the first ' + n + ' characters are shown; Copy value gives all of it.',
       searching: 'Searching…',
       none: 'No matches',
@@ -786,8 +788,8 @@
   const MAX_FILE = 50 * 1024 * 1024;
   const EDIT_LIMIT = 1000000; // characters; a longer text makes the box itself crawl
   const TEXT_LIMIT = 200000, VALUE_LIMIT = 20000;
-  // Laying out one very long Persian line takes the browser seconds (#51).
-  const RTL_LINE_LIMIT = 20000;
+  // Laying out one very long Persian string takes the browser seconds (#51).
+  const RTL_STRING_LIMIT = 20000;
 
   let held = null;       // the text, when it is too long for the box
   let fileName = '';
@@ -1358,15 +1360,20 @@
     $('textView').hidden = !asText;
     if (asText) {
       const part = format(doc, indentNow(), 0, doc.len, TEXT_LIMIT);
-      let longLine = false;
-      // The quote closes the cut string, so it is still isolated as one.
-      const shown = part.text.split('\n').map(line => {
-        if (line.length <= RTL_LINE_LIMIT || !RTL.test(line)) return line;
-        longLine = true;
-        return line.slice(0, RTL_LINE_LIMIT) + '\u2026"';
-      }).join('\n');
+      let shortened = false;
+      // By string, not by line: compact output is one line (#54). The last
+      // string has no closing quote when format() cut the text.
+      const shown = part.text.replace(/"[^"\\]*(?:\\.[^"\\]*)*(?:"|\\?$)/g, str => {
+        if (str.length <= RTL_STRING_LIMIT || !RTL.test(str)) return str;
+        shortened = true;
+        // The quote closes the string, so it is still isolated as one.
+        return str.slice(0, RTL_STRING_LIMIT).replace(/[\uD800-\uDBFF]$/, '') + '\u2026"';
+      });
       fillCode($('text'), shown);
-      $('textCut').textContent = [part.cut ? t('cutAt')(num(TEXT_LIMIT)) : '', longLine ? t('lineCut')(num(RTL_LINE_LIMIT)) : ''].filter(Boolean).join(' ');
+      $('textCut').textContent = [
+        part.cut ? (shortened ? t('endCut') : t('cutAt')(num(TEXT_LIMIT))) : '',
+        shortened ? t('stringCut')(num(RTL_STRING_LIMIT)) : ''
+      ].filter(Boolean).join(' ');
     } else {
       rowHeight = $('probe').offsetHeight || rowHeight;
       drawTree();
