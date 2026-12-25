@@ -903,7 +903,7 @@ async function mockCdn(page) {
     const context = await browser.newContext();
     const page = await context.newPage();
     await page.goto(other + '/index.html');
-    for (const tool of ['pwd-gen', 'azure-logs', 'reader', 'time', 'json']) {
+    for (const tool of ['pwd-gen', 'azure-logs', 'reader', 'time', 'json', 'subtitle-fixer']) {
       const res = await page.evaluate(async src => {
         const f = document.createElement('iframe');
         f.src = src;
@@ -1688,7 +1688,7 @@ async function mockCdn(page) {
   });
 
   // ---------- shared: languages, layout, tabs ----------
-  for (const tool of ['pwd-gen', 'azure-logs', 'reader', 'time', 'json']) {
+  for (const tool of ['pwd-gen', 'azure-logs', 'reader', 'time', 'json', 'subtitle-fixer']) {
     for (const width of [1280, 390]) {
       for (const l of ['fa', 'en']) {
         test(tool + ' ' + l + ' at ' + width + 'px: direction, strings, no horizontal scroll', async () => {
@@ -2291,7 +2291,7 @@ async function mockCdn(page) {
   });
 
   const SITE = 'https://tools.whosane.dev/';
-  const PAGES = ['', 'reader/', 'pwd-gen/', 'azure-logs/', 'time/', 'json/'];
+  const PAGES = ['', 'reader/', 'pwd-gen/', 'azure-logs/', 'time/', 'json/', 'subtitle-fixer/'];
   const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 
   test('every page has a bilingual static head: description, canonical, hreflang, social tags, icons (#30)', async () => {
@@ -2548,6 +2548,338 @@ async function mockCdn(page) {
     const [cut, note] = await view([long, 1]);
     assert(cut.endsWith('\u2026",1]') && !/[\ud800-\udbff](?![\udc00-\udfff])/.test(cut), 'shortened string');
     assert(/Strings longer/.test(note), 'note: ' + note);
+  });
+
+  // ---------- subtitle fixer (#56) ----------
+  // Persian samples are written here for the tests; escapes keep yeh and kaf unambiguous.
+  const S = {
+    salam: '\u0633\u0644\u0627\u0645', ketab: '\u0643\u062A\u0627\u0628', arabicY: '\u064A\u0643', persianY: '\u06CC\u06A9',
+    mi: '\u0645\u06CC', nemi: '\u0646\u0645\u06CC', ravam: '\u0631\u0648\u0645', ha: '\u0647\u0627', haye: '\u0647\u0627\u06CC', man: '\u0645\u0646',
+  };
+  const RLE = '\u202B', PDF = '\u202C', ZW = '\u200C';
+  const ALL = { letters: true, punct: true, rtl: true, zwnj: true, digits: true };
+  const only = key => ({ [key]: true });
+  const openSubs = opts => open('/subtitle-fixer/index.html?lang=en', opts);
+  const fix = (page, line, options) => page.evaluate(([l, o]) => window.subtitleFixer.fixLine(l, o).out, [line, options]);
+  async function fixCases(page, options, cases) {
+    for (const [input, want] of cases) eq(await fix(page, input, options), want, JSON.stringify(input));
+  }
+
+  test('subtitle fixer: decodes UTF-8, UTF-16 and Windows-1256, with or without a mark, and can be overridden', async () => {
+    const page = await openSubs();
+    const got = await page.evaluate(word => {
+      const { decode } = window.subtitleFixer;
+      const head = '1\r\n00:00:01,000 --> 00:00:02,000\r\n';
+      const text = head + word + '\r\n';
+      const utf16 = (s, be, bom) => Uint8Array.from((bom ? '\uFEFF' + s : s).split('').flatMap(c => {
+        const n = c.charCodeAt(0);
+        return be ? [n >> 8, n & 255] : [n & 255, n >> 8];
+      }));
+      const table = new TextDecoder('windows-1256').decode(Uint8Array.from({ length: 256 }, (_, i) => i));
+      const cp = s => Uint8Array.from(s.split(''), c => table.indexOf(c));
+      const damaged = Uint8Array.from([...new TextEncoder().encode(head + (word + ' ').repeat(20)), 0xFF]);
+      const cases = {
+        'utf-8': new TextEncoder().encode(text), 'utf-8 bom': new TextEncoder().encode('\uFEFF' + text),
+        'utf-16le': utf16(text), 'utf-16be': utf16(text, true), 'utf-16le bom': utf16(text, false, true), 'utf-16be bom': utf16(text, true, true),
+        'windows-1256': cp(text), damaged,
+      };
+      const out = {};
+      for (const [name, bytes] of Object.entries(cases)) {
+        const d = decode(bytes);
+        out[name] = [d.encoding, d.damaged, d.text.startsWith(name === 'damaged' ? head : text) && d.text.includes(word)];
+      }
+      out.forced = decode(cp(text), 'utf-8').damaged;
+      return out;
+    }, S.ketab);
+    for (const name of ['utf-8', 'utf-8 bom', 'utf-16le', 'utf-16be', 'utf-16le bom', 'utf-16be bom', 'windows-1256']) {
+      eq(got[name].join(), [name.replace(' bom', ''), false, true].join(), name);
+    }
+    eq(got.damaged.join(), 'utf-8,true,true', 'a UTF-8 file with a bad byte');
+    eq(got.forced, true, 'override is obeyed');
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: Arabic yeh and kaf become Persian, outside tags only', async () => {
+    const page = await openSubs();
+    await fixCases(page, only('letters'), [
+      [S.arabicY, S.persianY],
+      ['<font face="' + S.arabicY + '">' + S.arabicY + '</font>', '<font face="' + S.arabicY + '">' + S.persianY + '</font>'],
+    ]);
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: punctuation at the start of a Persian line moves to the end', async () => {
+    const page = await openSubs();
+    const a = S.salam;
+    await fixCases(page, only('punct'), [
+      ['.' + a, a + '.'], ['!' + a, a + '!'], ['\u061F' + a, a + '\u061F'], ['\u060C ' + a, a + '\u060C'], ['?!' + a, a + '?!'],
+      ['- .' + a, '- ' + a + '.'], ['<i>.' + a + '</i>', '<i>' + a + '.</i>'], ['.<i>' + a + '</i>', '.<i>' + a + '</i>'],
+      ['{\\an8}.' + a, '{\\an8}' + a + '.'], [RLE + '.' + a + PDF, RLE + a + '.' + PDF],
+      ['...' + a, '...' + a], ['\u2026' + a, '\u2026' + a], ['.' + a + '!', '.' + a + '!'], ['.NET ' + a, '.NET ' + a],
+      ['.5', '.5'], ['.hello', '.hello'], ['- ' + a, '- ' + a],
+    ]);
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: RTL marks wrap Persian lines and leave English ones', async () => {
+    const page = await openSubs();
+    const mixed = 'OK ' + S.salam + '!';
+    await fixCases(page, only('rtl'), [
+      [mixed, RLE + mixed + PDF], [RLE + mixed + PDF, RLE + mixed + PDF], ['\u200F' + mixed, RLE + mixed + PDF],
+      ['{\\an8}' + mixed, '{\\an8}' + RLE + mixed + PDF], ['<i>' + mixed + '</i>', RLE + '<i>' + mixed + '</i>' + PDF],
+      ['Hello.', 'Hello.'], ['<font face="' + S.salam + '">Hi</font>', '<font face="' + S.salam + '">Hi</font>'],
+    ]);
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: ZWNJ joins only the clear cases', async () => {
+    const page = await openSubs();
+    const { mi, nemi, ravam, ha, haye, man, ketab } = S;
+    await fixCases(page, only('zwnj'), [
+      [mi + ' ' + ravam, mi + ZW + ravam], [nemi + '  ' + ravam, nemi + ZW + ravam],
+      [ketab + ' ' + haye + ' ' + man, ketab + ZW + haye + ' ' + man], [ketab + ' ' + ha + ' ' + man, ketab + ZW + ha + ' ' + man],
+      [ketab + ' ' + haye, ketab + ZW + haye],
+      // wine, a particle, and words that only begin with these letters
+      [mi + ' \u0631\u0627', mi + ' \u0631\u0627'], [mi + ' \u0648 ' + man, mi + ' \u0648 ' + man],
+      [ravam + ' ' + ha + '!', ravam + ' ' + ha + '!'], ['\u0633' + mi + ' ' + ravam, '\u0633' + mi + ' ' + ravam],
+      [haye + ' ' + haye, haye + ' ' + haye], [mi + ravam, mi + ravam],
+    ]);
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: digits become Persian, but not in tags, addresses, Latin words or English lines', async () => {
+    const page = await openSubs();
+    const a = S.salam;
+    await fixCases(page, only('digits'), [
+      [a + ' 2024', a + ' \u06F2\u06F0\u06F2\u06F4'], ['\u0661\u0669', '\u06F1\u06F9'],
+      [a + ' MP3 4K', a + ' MP3 4K'], ['I am 30.', 'I am 30.'],
+      ['<font color="#ff0000">' + a + ' 7</font>', '<font color="#ff0000">' + a + ' \u06F7</font>'],
+      [a + ' www.a1.com/2', a + ' www.a1.com/2'],
+    ]);
+    await page.__ctx.close();
+  });
+
+  // Numbers, times, blank lines, mixed endings, tags and a digits-only line of speech.
+  const nasty = () => [
+    '1', '00:00:01,000 --> 00:00:02,500 X1:10 Y1:20', '{\\an8}<i>.' + S.arabicY + ' 12</i>', '',
+    '2', '00:00:03,000 --> 00:00:04,000', '1984', '- !' + S.mi + ' ' + S.ravam, '<font color="#00ff00">' + S.ketab + ' ' + S.haye + '</font>', '',
+    '3', '00:00:05,000 --> 00:00:06,000', '1984', '',
+    '4', '00:00:07,000 --> 00:00:08,000', 'Hello 5.', '',
+  ].join('\r\n');
+  const kept = text => {
+    const all = text.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g);
+    return JSON.stringify([all.length, all.map(l => /[\r\n]*$/.exec(l)[0]), all.filter((l, i) => /-->/.test(l) || /-->/.test(all[i + 1] || '') || !l.trim()),
+      text.match(/<[^<>]*>|\{[^{}]*\}/g)]);
+  };
+
+  test('subtitle fixer: timing, cue numbers, order, tags and line endings are identical after every fix', async () => {
+    const page = await openSubs();
+    const input = nasty();
+    const out = await page.evaluate(([t, o]) => window.subtitleFixer.fixSrt(t, o).text, [input, ALL]);
+    assert(out !== input, 'nothing was fixed');
+    eq(kept(out), kept(input), 'kept parts');
+    assert(out.includes('00:00:05,000 --> 00:00:06,000\r\n\u06F1\u06F9\u06F8\u06F4\r\n') || out.includes('\r\n1984\r\n'), 'speech that is a number');
+    assert(out.includes('\r\nHello 5.\r\n'), 'English line changed');
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: running twice gives the same result as running once', async () => {
+    const page = await openSubs();
+    const result = await page.evaluate(([t, o]) => {
+      const { fixSrt, fixLine, decode, outputBytes } = window.subtitleFixer;
+      const once = fixSrt(t, o).text;
+      // Through the downloaded bytes, as a second visit would read them.
+      const twice = fixSrt(decode(outputBytes(once)).text, o);
+      // And random lines of everything the fixes look at.
+      const bits = ['.', '!', '\u061F', ' ', ' ', '-', '...', '1', '\u0661', 'a', '<i>', '</i>', '{\\an8}', '\u202B', '\u202C', '\u200F', '\u200C',
+        '\u0645\u06CC', '\u0646\u0645\u06CC', '\u0647\u0627', '\u0647\u0627\u06CC', '\u0633', '\u064A', '\u0643', '"', 'www.x.com', '\u00AB', '\u00BB', ':'];
+      const keys = Object.keys(o), bad = [];
+      let seed = 1;
+      const rand = n => (seed = (seed * 48271) % 2147483647) % n;
+      for (let i = 0; i < 30000; i++) {
+        const line = Array.from({ length: 1 + rand(10) }, () => bits[rand(bits.length)]).join('');
+        const opts = i % 2 ? o : Object.fromEntries(keys.map(k => [k, rand(2) === 1]));
+        const a = fixLine(line, opts).out;
+        if (fixLine(a, opts).out !== a) { bad.push(JSON.stringify([line, opts])); if (bad.length > 3) break; }
+      }
+      return { same: twice.text === once, left: twice.changes.length, bad };
+    }, [nasty(), ALL]);
+    eq(result.bad.join(' '), '', 'lines that change again');
+    eq(result.same && result.left, 0, 'second run');
+    await page.__ctx.close();
+  });
+
+  const srtFile = (name, line) => ({ name, mimeType: 'application/x-subrip', buffer: Buffer.from('1\n00:00:01,000 --> 00:00:02,000\n' + line + '\n') });
+  async function downloaded(page, click) {
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click(click)]);
+    return [download.suggestedFilename(), fs.readFileSync(await download.path())];
+  }
+
+  test('subtitle fixer: a file shows its changed lines and counts, and downloads as .fa.srt', async () => {
+    const page = await openSubs();
+    await page.setInputFiles('#file', srtFile('movie.srt', '.' + S.arabicY));
+    await page.waitForSelector('.change');
+    eq(await page.textContent('.line.before span'), '.' + S.arabicY, 'before');
+    eq(await page.textContent('.line.after span'), RLE + S.persianY + '.' + PDF, 'after');
+    assert(await page.isHidden('#downloadAll'), 'a second download button for one file');
+    const chips = await page.$$eval('.chips li', l => l.map(e => e.textContent));
+    eq(chips.join('|'), 'Yeh and kaf: 2|Punctuation: 1|RTL marks: 1 lines', 'counts');
+    const [name, bytes] = await downloaded(page, '.file button:has-text("Download")');
+    eq(name, 'movie.fa.srt', 'name');
+    eq(bytes.toString('utf8'), '\uFEFF1\n00:00:01,000 --> 00:00:02,000\n' + RLE + S.persianY + '.' + PDF + '\n', 'content');
+    await page.uncheck('input[data-fix=punct]');
+    eq(await page.textContent('.line.after span'), RLE + '.' + S.persianY + PDF, 'a toggle redoes the file');
+    eq(realErrors(page).length, 0, 'page errors: ' + realErrors(page).join(' | '));
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: several files come as one zip, other files are refused, and nothing is requested', async () => {
+    const page = await openSubs();
+    const requests = [];
+    page.on('request', r => { if (!/^(data|blob):/.test(r.url())) requests.push(r.url()); });
+    await page.setInputFiles('#file', [srtFile('a.srt', S.arabicY), srtFile('a.srt', S.salam), srtFile('b.fa.srt', 'Hi'),
+      { name: 'x.txt', mimeType: 'text/plain', buffer: Buffer.from('x') }]);
+    await page.waitForSelector('.file >> nth=2');
+    eq(await page.locator('.file').count(), 3, 'files');
+    assert((await page.textContent('#status')).includes('x.txt'), 'refusal is not said');
+    const [name, bytes] = await downloaded(page, '#downloadAll');
+    eq(name, 'subtitles.fa.zip', 'zip name');
+    const zipPath = path.join(require('os').tmpdir(), 'subs-' + process.pid + '.zip');
+    fs.writeFileSync(zipPath, bytes);
+    // Python's reader checks every CRC.
+    const list = require('child_process').execFileSync('python3', ['-I', '-c',
+      'import sys, zipfile\nz = zipfile.ZipFile(sys.argv[1])\nassert z.testzip() is None\nprint("|".join(z.namelist()))', zipPath], { encoding: 'utf8' });
+    fs.unlinkSync(zipPath);
+    eq(list.trim(), 'a.fa.srt|a (2).fa.srt|b.fa.srt', 'zip entries');
+    eq(requests.join(), '', 'requests');
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: dropped files open, the encoding can be changed, and a tab with unsaved files asks before closing', async () => {
+    const page = await open('/index.html?lang=en');
+    await page.click('.card[data-tool="subtitle-fixer"]');
+    const frame = await (await page.waitForSelector('iframe')).contentFrame();
+    await frame.waitForSelector('html.embedded', { state: 'attached' });
+    await frame.evaluate(word => {
+      const data = new DataTransfer();
+      data.items.add(new File(['1\n00:00:01,000 --> 00:00:02,000\n' + word + '\n'], 'd.srt'));
+      window.dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+    }, S.arabicY);
+    await frame.waitForSelector('.change');
+    await frame.selectOption('.file select', 'windows-1256');
+    assert(!(await frame.textContent('.line.before span')).includes(S.arabicY), 'override not applied');
+    const dialogs = [];
+    page.on('dialog', d => { dialogs.push(d.message()); d.dismiss(); });
+    await page.click('.tab-close >> nth=0');
+    eq(dialogs.length, 1, 'asked');
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: punctuation stays put where its end is not certain, and moves before a number', async () => {
+    const page = await openSubs();
+    const a = S.salam;
+    await fixCases(page, only('punct'), [
+      ['.' + a + ' -', '.' + a + ' -'], ['\u061F' + a + '-', '\u061F' + a + '-'],
+      ['.' + a + ' www.site.com', '.' + a + ' www.site.com'], ['.' + a + ' www.site.com {note}', '.' + a + ' www.site.com {note}'],
+      ['.' + a + ' www.site.com ' + a, a + ' www.site.com ' + a + '.'], ['<i>.' + a + '</i>{\\i0}', '<i>' + a + '.</i>{\\i0}'],
+      ['!\u06F2\u06F0 ' + a, '\u06F2\u06F0 ' + a + '!'], ['.5 ' + a, '.5 ' + a],
+    ]);
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: paired direction marks inside a line are not left unbalanced', async () => {
+    const page = await openSubs();
+    const a = S.salam, LRE = '\u202A';
+    await fixCases(page, only('rtl'), [
+      [RLE + a + ' John', RLE + a + ' John' + PDF], [LRE + 'John' + PDF + ' ' + a, RLE + LRE + 'John' + PDF + ' ' + a + PDF],
+      ['color="#112233">' + a + '</font>', 'color="#112233">' + a + '</font>'], ['<font ' + a, '<font ' + a],
+      ['\uFEB3\uFEFC\uFEE1', RLE + '\uFEB3\uFEFC\uFEE1' + PDF],
+    ]);
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: ZWNJ leaves the month, wine and laughter alone; entities keep their digits', async () => {
+    const page = await openSubs();
+    const { mi, ravam, ha, salam } = S;
+    const month = '\u0645\u0627\u0647 ' + mi + ' ', wine = mi + ' \u0646\u0627\u0628', laugh = salam + ' ' + ha + ' ' + ha + ' ' + ha;
+    await fixCases(page, only('zwnj'), [[month + ravam, month + ravam], [wine, wine], [laugh, laugh]]);
+    await fixCases(page, only('digits'), [['&#1740; ' + salam, '&#1740; ' + salam]]);
+    await fixCases(page, ALL, [[':\u0646' + mi + '(&' + PDF + '-!1http://', await fix(page, await fix(page, ':\u0646' + mi + '(&' + PDF + '-!1http://', ALL), ALL)]]);
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: a damaged timing line or a stray cue number is never rewritten', async () => {
+    const page = await openSubs();
+    const times = ['00:00:03, 000 --> 00:00:04, 000', '00:03,000 --> 00:04,000', '-00:00:03,000 --> 00:00:04,000',
+      '00:00:03,000 \u2192 00:00:04,000', '\u200F00:00:03,000 --> 00:00:04,000', '00:00:03,000 -> 00:00:04,000', '00:00:03,000  00:00:04,000'];
+    const inputs = [...times.map(t => '1\n00:00:01,000 --> 00:00:02,000\nx\n\n2\n' + t + '\ny\n'),
+      '1\n00:00:01,000 --> 00:00:02,000\nx\n\n\u200F2\n00:00:03,000 --> 00:00:04,000\ny\n', '1\n00:00:01,000 --> 00:00:02,000\nx\n\n2\n\n'];
+    const got = await page.evaluate(([l, o]) => l.map(t => window.subtitleFixer.fixSrt(t, o).text), [inputs, { digits: true }]);
+    eq(got.map((t, i) => t === inputs[i] ? '' : i).join(''), '', 'changed inputs');
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: UTF-16 without a mark that opens in Persian, and short UTF-8 with a bad byte, are read right', async () => {
+    const page = await openSubs();
+    const got = await page.evaluate(word => {
+      const { decode } = window.subtitleFixer;
+      const text = (word + ' ').repeat(600) + '\n1\n00:00:01,000 --> 00:00:02,000\n' + word + '\n';
+      const utf16 = be => Uint8Array.from(text.split('').flatMap(c => {
+        const n = c.charCodeAt(0);
+        return be ? [n >> 8, n & 255] : [n & 255, n >> 8];
+      }));
+      const bad = Uint8Array.from([...new TextEncoder().encode('Hello ' + word), 0xFF]);
+      return [decode(utf16(false)).encoding, decode(utf16(true)).encoding, decode(bad).encoding];
+    }, S.salam);
+    eq(got.join(), 'utf-16le,utf-16be,utf-8', 'encodings');
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: the text under a damaged timing line is still fixed, the line itself is not', async () => {
+    const page = await openSubs();
+    const times = ['00:00:03, 000 --> 00:00:04, 000', '00;00;03,000 --> 00;00;04,000', '00.00.03,000 --> 00.00.04,000', '00:00:03,000 --&gt; 00:00:04,000'];
+    const inputs = times.map(t => '1\n00:00:01,000 --> 00:00:02,000\nx\n\n2\n' + t + '\n\u0643 5\n');
+    const got = await page.evaluate(([l, o]) => l.map(t => window.subtitleFixer.fixSrt(t, o).text), [inputs, { letters: true, digits: true }]);
+    eq(got.map((t, i) => t === inputs[i].replace('\u0643 5', '\u06A9 \u06F5') ? '' : i).join(''), '', 'wrong results');
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: an inner embedding that is paired stays, and a moved mark is counted', async () => {
+    const page = await openSubs();
+    const a = S.salam, LRE = '\u202A';
+    const inner = a + ' ' + LRE + 'C++' + PDF + ' ' + a;
+    await fixCases(page, only('rtl'), [
+      [inner, RLE + inner + PDF], [RLE + '.' + a + PDF, RLE + '.' + a + PDF], [RLE + a + PDF + ' John', RLE + RLE + a + PDF + ' John' + PDF],
+      ['{\\a' + LRE + '} ' + RLE + a, '{\\a' + LRE + '}' + RLE + ' ' + a + PDF],
+    ]);
+    await fixCases(page, ALL, [[RLE + '.' + a + PDF, RLE + a + '.' + PDF]]);
+    const n = await page.evaluate(l => window.subtitleFixer.fixLine(l, { rtl: true }).counts.rtl, a + ' ' + RLE + 'John' + PDF + PDF);
+    eq(String(n), '1', 'counted');
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: half a tag blocks only what could land inside it', async () => {
+    const page = await openSubs();
+    const a = S.salam;
+    await fixCases(page, ALL, [['<i>.\u0643</i', '<i>.\u06A9</i'], ['\u0643 a<b', '\u06A9 a<b'],
+      ['color=red>' + a + '</font>', 'color=red>' + a + '</font>']]);
+    await fixCases(page, only('punct'), [[':30 ' + a, ':30 ' + a]]);
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: one stray zero byte is not UTF-16, and curly quotes with a bad byte stay UTF-8', async () => {
+    const page = await openSubs();
+    const got = await page.evaluate(() => {
+      const { decode } = window.subtitleFixer;
+      const head = [...new TextEncoder().encode('1\n00:00:01,000 --> 00:00:02,000\n')];
+      const tiny = [...head, 0xD3, 0xE1, 0xC7, 0xE3, 0x0A];
+      const names = [0, 1].map(pad => decode(Uint8Array.from([...tiny, ...Array(pad).fill(32), 0])).encoding);
+      const quoted = Uint8Array.from([...new TextEncoder().encode('Hello \u201Cyou\u201D'), 0xFF]);
+      const short = Uint8Array.from([...head, 0xC8, 0xD1, 0x90, 0x20, 0xD4, 0x98, 0x0A]);
+      return [...names, decode(quoted).encoding, decode(short).encoding];
+    });
+    eq(got.join(), 'windows-1256,windows-1256,utf-8,windows-1256', 'encodings');
+    await page.__ctx.close();
   });
 
   for (const { name, fn } of tests) {
