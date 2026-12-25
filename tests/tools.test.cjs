@@ -2775,6 +2775,66 @@ async function mockCdn(page) {
     await page.__ctx.close();
   });
 
+  test('subtitle fixer: punctuation stays put where its end is not certain, and moves before a number', async () => {
+    const page = await openSubs();
+    const a = S.salam;
+    await fixCases(page, only('punct'), [
+      ['.' + a + ' -', '.' + a + ' -'], ['\u061F' + a + '-', '\u061F' + a + '-'],
+      ['.' + a + ' www.site.com', '.' + a + ' www.site.com'], ['.' + a + ' www.site.com {note}', '.' + a + ' www.site.com {note}'],
+      ['.' + a + ' www.site.com ' + a, a + ' www.site.com ' + a + '.'], ['<i>.' + a + '</i>{\\i0}', '<i>' + a + '.</i>{\\i0}'],
+      ['!\u06F2\u06F0 ' + a, '\u06F2\u06F0 ' + a + '!'], ['.5 ' + a, '.5 ' + a],
+    ]);
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: paired direction marks inside a line are not left unbalanced', async () => {
+    const page = await openSubs();
+    const a = S.salam, LRE = '\u202A';
+    await fixCases(page, only('rtl'), [
+      [RLE + a + PDF + ' John', RLE + a + ' John' + PDF], [LRE + 'John' + PDF + ' ' + a, RLE + 'John ' + a + PDF],
+      ['color="#112233">' + a + '</font>', 'color="#112233">' + a + '</font>'], ['<font ' + a, '<font ' + a],
+      ['\uFEB3\uFEFC\uFEE1', RLE + '\uFEB3\uFEFC\uFEE1' + PDF],
+    ]);
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: ZWNJ leaves the month, wine and laughter alone; entities keep their digits', async () => {
+    const page = await openSubs();
+    const { mi, ravam, ha, salam } = S;
+    const month = '\u0645\u0627\u0647 ' + mi + ' ', wine = mi + ' \u0646\u0627\u0628', laugh = salam + ' ' + ha + ' ' + ha + ' ' + ha;
+    await fixCases(page, only('zwnj'), [[month + ravam, month + ravam], [wine, wine], [laugh, laugh]]);
+    await fixCases(page, only('digits'), [['&#1740; ' + salam, '&#1740; ' + salam]]);
+    await fixCases(page, ALL, [[':\u0646' + mi + '(&' + PDF + '-!1http://', await fix(page, await fix(page, ':\u0646' + mi + '(&' + PDF + '-!1http://', ALL), ALL)]]);
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: a damaged timing line or a stray cue number is never rewritten', async () => {
+    const page = await openSubs();
+    const times = ['00:00:03, 000 --> 00:00:04, 000', '00:03,000 --> 00:04,000', '-00:00:03,000 --> 00:00:04,000',
+      '00:00:03,000 \u2192 00:00:04,000', '\u200F00:00:03,000 --> 00:00:04,000', '00:00:03,000 -> 00:00:04,000', '00:00:03,000  00:00:04,000'];
+    const inputs = [...times.map(t => '1\n00:00:01,000 --> 00:00:02,000\nx\n\n2\n' + t + '\ny\n'),
+      '1\n00:00:01,000 --> 00:00:02,000\nx\n\n\u200F2\n00:00:03,000 --> 00:00:04,000\ny\n', '1\n00:00:01,000 --> 00:00:02,000\nx\n\n2\n\n'];
+    const got = await page.evaluate(([l, o]) => l.map(t => window.subtitleFixer.fixSrt(t, o).text), [inputs, { digits: true }]);
+    eq(got.map((t, i) => t === inputs[i] ? '' : i).join(''), '', 'changed inputs');
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: UTF-16 without a mark that opens in Persian, and short UTF-8 with a bad byte, are read right', async () => {
+    const page = await openSubs();
+    const got = await page.evaluate(word => {
+      const { decode } = window.subtitleFixer;
+      const text = (word + ' ').repeat(600) + '\n1\n00:00:01,000 --> 00:00:02,000\n' + word + '\n';
+      const utf16 = be => Uint8Array.from(text.split('').flatMap(c => {
+        const n = c.charCodeAt(0);
+        return be ? [n >> 8, n & 255] : [n & 255, n >> 8];
+      }));
+      const bad = Uint8Array.from([...new TextEncoder().encode('Hello ' + word), 0xFF]);
+      return [decode(utf16(false)).encoding, decode(utf16(true)).encoding, decode(bad).encoding];
+    }, S.salam);
+    eq(got.join(), 'utf-16le,utf-16be,utf-8', 'encodings');
+    await page.__ctx.close();
+  });
+
   for (const { name, fn } of tests) {
     try { await fn(); passed++; console.log('ok   ' + name); }
     catch (e) { failed++; console.log('FAIL ' + name + '\n     ' + e.message.split('\n')[0]); }
