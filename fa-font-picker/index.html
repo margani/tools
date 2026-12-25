@@ -1,0 +1,712 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<!-- Everything comes from this site: the fonts are files in fonts/, and there is
+     no connect-src, so the typed text has nowhere to go. file: is for a copy
+     opened from disk, where 'self' matches nothing. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self' file:; img-src data:; base-uri 'none'; form-action 'none'">
+<title>انتخاب فونت فارسی | Persian font picker</title>
+<meta name="description" content="متن خودتان را با فونت‌های آزاد فارسی کنار هم ببینید، مقایسه کنید و فایل WOFF2 و کد CSS بگیرید. See your own text in free Persian fonts, compare them, and get the WOFF2 file and CSS.">
+<link rel="canonical" href="https://tools.whosane.dev/fa-font-picker/">
+<link rel="alternate" hreflang="fa" href="https://tools.whosane.dev/fa-font-picker/?lang=fa">
+<link rel="alternate" hreflang="en" href="https://tools.whosane.dev/fa-font-picker/?lang=en">
+<link rel="alternate" hreflang="x-default" href="https://tools.whosane.dev/fa-font-picker/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://tools.whosane.dev/fa-font-picker/">
+<meta property="og:title" content="انتخاب فونت فارسی | Persian font picker">
+<meta property="og:description" content="متن خودتان را با فونت‌های آزاد فارسی کنار هم ببینید، مقایسه کنید و فایل WOFF2 و کد CSS بگیرید. See your own text in free Persian fonts, compare them, and get the WOFF2 file and CSS.">
+<meta property="og:image" content="https://tools.whosane.dev/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232f6f5e'/%3E%3Cpath d='M7 9h18M7 16h12M7 23h15' stroke='%23fff' stroke-width='3.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141416" media="(prefers-color-scheme: dark)">
+<style>
+  /* The page's own letters: the same file the Vazirmatn card shows, not Google Fonts. */
+  @font-face {
+    font-family: "Vazirmatn";
+    src: url("fonts/vazirmatn/Vazirmatn-Variable.woff2") format("woff2");
+    font-weight: 100 900;
+    font-display: swap;
+  }
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f5f1;
+    --surface: #ffffff;
+    --text: #1d1d1f;
+    --muted: #6b6b70;
+    --border: #e2e0da;
+    --accent: #2f6f5e;
+    --accent-text: #ffffff;
+    --focus: #2f6f5e;
+    --control-border: #85857f;
+    --code-bg: #f1efe9;
+    --radius: 14px;
+    --weak: #b4232a;
+    /* The sample's paper, chosen by the visitor apart from the page's theme. */
+    --paper-light: #ffffff;
+    --ink-light: #1d1d1f;
+    --paper-dark: #111113;
+    --ink-dark: #ececee;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141416;
+      --surface: #1e1e21;
+      --text: #ececee;
+      --muted: #9a9aa2;
+      --border: #333338;
+      --accent: #6cc4a8;
+      --accent-text: #0f1f1a;
+      --focus: #6cc4a8;
+      --control-border: #71717a;
+      --code-bg: #26262a;
+      --weak: #f08080;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Vazirmatn", system-ui, sans-serif;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 20px 16px 96px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap-reverse; }
+  h1 { font-size: 1.5rem; margin: 0; }
+  h2 { font-size: 1.05rem; margin: 0; }
+  a { color: var(--accent); }
+  .back { color: var(--muted); text-decoration: none; font-size: .95rem; }
+  .back:hover { color: var(--accent); }
+  .header-end { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 12px; }
+  .lang-toggle { min-height: 32px; padding: 2px 12px; font-size: .85rem; color: var(--muted); }
+  .embedded .back, .embedded .lang-toggle { display: none; }
+  .lead { color: var(--muted); margin: 4px 0 16px; }
+  button, .button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font: inherit;
+    font-size: .95rem;
+    padding: 6px 14px;
+    min-height: 40px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    text-decoration: none;
+    cursor: pointer;
+  }
+  button:hover, .button:hover { border-color: var(--accent); }
+  .button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible, a:focus-visible, pre:focus-visible, section:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 18px;
+    margin: 0 0 16px;
+    min-width: 0;
+  }
+  .card.chosen { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  label { color: var(--muted); font-size: .95rem; }
+  textarea {
+    display: block;
+    width: 100%;
+    margin-top: 4px;
+    min-height: 130px;
+    resize: vertical;
+    padding: 10px 12px;
+    font: inherit;
+    font-size: 1rem;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--control-border);
+    border-radius: 10px;
+    unicode-bidi: plaintext;
+    text-align: start;
+  }
+  .settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 8px 20px; margin-top: 12px; }
+  .settings > div label { display: flex; justify-content: space-between; gap: 8px; }
+  input[type="range"] { width: 100%; min-height: 32px; accent-color: var(--accent); margin: 0; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  legend { color: var(--muted); font-size: .95rem; padding: 0; }
+  fieldset label { display: inline-flex; align-items: center; gap: 6px; margin-inline-end: 14px; min-height: 32px; color: var(--text); }
+  input[type="radio"], input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+  .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+  .names { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+  .names span { color: var(--muted); font-size: .9rem; }
+  .pick { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; cursor: pointer; }
+  /* Both papers are set here, so the sample never follows the page's theme by accident. */
+  .sample {
+    margin: 10px 0;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--paper-light);
+    color: var(--ink-light);
+    font-size: var(--size);
+    line-height: var(--leading);
+    font-weight: var(--weight);
+    /* No faked bold: a font without the weight shows the one it has. */
+    font-synthesis: none;
+    white-space: pre-wrap;
+    unicode-bidi: plaintext;
+    text-align: start;
+  }
+  [data-tone="dark"] .sample { background: var(--paper-dark); color: var(--ink-dark); }
+  .note { margin: 0 0 8px; color: var(--muted); font-size: .88rem; }
+  .note.problem { color: var(--weak); }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 0 16px; margin-top: 8px; font-size: .85rem; color: var(--muted); }
+  summary { cursor: pointer; min-height: 32px; margin-top: 6px; font-size: .9rem; color: var(--muted); }
+  pre {
+    margin: 4px 0 0;
+    padding: 10px 12px;
+    background: var(--code-bg);
+    border-radius: 10px;
+    font: .8rem/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    white-space: pre-wrap;
+    direction: ltr;
+    text-align: left;
+  }
+  .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .columns .card { margin: 0; }
+  .columns .sample { font-size: calc(var(--size) * 1.4); }
+  .compare-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0 0 8px; }
+  #compare { margin-bottom: 24px; scroll-margin-top: 8px; }
+  /* Stays at the window's foot, so the choice is seen from any card. */
+  .bar { position: fixed; inset-inline: 0; bottom: 12px; display: flex; justify-content: center; padding: 0 12px; pointer-events: none; }
+  .bar > div { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 10px; padding: 8px 14px; background: var(--surface); border: 1px solid var(--accent); border-radius: 18px; font-size: .9rem; pointer-events: auto; }
+  .status { position: fixed; inset-inline: 0; top: 8px; width: fit-content; max-width: calc(100% - 24px); margin: 0 auto; padding: 6px 16px; background: var(--text); color: var(--bg); border-radius: 12px; font-size: .9rem; z-index: 1; }
+  .status:empty { padding: 0; }
+  footer { margin-top: 28px; color: var(--muted); font-size: .85rem; }
+  @media (max-width: 40em) {
+    h1 { font-size: 1.25rem; }
+    .card { padding: 14px; }
+    .columns { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (pointer: coarse) {
+    button, .button, .lang-toggle, .pick, fieldset label { min-height: 44px; }
+    input[type="range"] { min-height: 44px; }
+    summary { padding: 8px 0; min-height: 44px; }
+    .back, .meta a { display: inline-flex; align-items: center; min-height: 44px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 data-i18n="title">انتخاب فونت فارسی</h1>
+    <span class="header-end">
+      <button type="button" class="lang-toggle" id="langToggle"></button>
+      <a class="back" href="../index.html" data-i18n="back">همه‌ی ابزارها ←</a>
+    </span>
+  </header>
+
+  <main>
+  <p class="lead" data-i18n="lead">متن خودتان را بنویسید، با چند فونت آزاد ببینید و فایل و کد همان را که پسندیدید بردارید.</p>
+
+  <section class="card" data-i18n-aria="entry" aria-label="متن و تنظیم‌ها">
+    <label for="text" data-i18n="text">متن نمونه</label>
+    <textarea id="text" lang="fa" dir="rtl" maxlength="2000" spellcheck="false">فونت خوب، خواندن را آسان می‌کند؛ نه؟
+می‌خواهم کتاب‌ها و خانه‌ی دوستم را ببینم: «سلام!» ۱۲۳۴۵۶۷۸۹۰
+قیمت ۲۵٬۰۰۰ تومان است و نسخه‌ی Web روی iPhone و Android هم کار می‌کند.</textarea>
+    <div class="settings">
+      <div>
+        <label for="size"><span data-i18n="size">اندازه</span> <output id="sizeOut" for="size"></output></label>
+        <input type="range" id="size" min="14" max="64" step="1" value="22">
+      </div>
+      <div>
+        <label for="weight"><span data-i18n="weight">وزن</span> <output id="weightOut" for="weight"></output></label>
+        <input type="range" id="weight" min="100" max="900" step="100" value="400">
+      </div>
+      <div>
+        <label for="leading"><span data-i18n="leading">فاصله‌ی خطوط</span> <output id="leadingOut" for="leading"></output></label>
+        <input type="range" id="leading" min="1.2" max="3" step="0.1" value="1.8">
+      </div>
+      <fieldset>
+        <legend data-i18n="paper">پس‌زمینه‌ی نمونه</legend>
+        <label><input type="radio" name="tone" value="light"><span data-i18n="light">روشن</span></label>
+        <label><input type="radio" name="tone" value="dark"><span data-i18n="dark">تیره</span></label>
+      </fieldset>
+    </div>
+  </section>
+
+  <section id="compare" tabindex="-1" aria-labelledby="compareTitle" hidden>
+    <div class="compare-head">
+      <h2 id="compareTitle" data-i18n="compareTitle">مقایسه</h2>
+      <button type="button" id="closeCompare" data-i18n="clear">پایان مقایسه</button>
+    </div>
+    <div class="columns" id="columns"></div>
+  </section>
+
+  <div id="fonts"></div>
+  <p class="status" id="status" role="status"></p>
+  <div class="bar" id="bar" hidden>
+    <div>
+      <span id="barText" aria-live="polite"></span>
+      <button type="button" id="show" data-i18n="show">دیدن کنار هم</button>
+      <button type="button" id="clear" data-i18n="clear">پایان مقایسه</button>
+    </div>
+  </div>
+  </main>
+
+  <footer data-i18n="footer">کد CSS کپی‌شده فقط برای متن فارسی است؛ حروف انگلیسی با فونت بعدی صفحه‌ی شما دیده می‌شوند. فونت‌ها از همین سایت بارگذاری می‌شوند و متن شما به جایی فرستاده نمی‌شود.</footer>
+</div>
+
+<script>
+  'use strict';
+  // Weight → file name. A variable font has one file and a [lightest, heaviest] range.
+  const FONTS = [
+    { id: 'vazirmatn', name: 'Vazirmatn', fa: 'وزیرمتن', source: 'https://github.com/rastikerdar/vazirmatn', range: [100, 900], file: 'Vazirmatn-Variable.woff2' },
+    { id: 'estedad', name: 'Estedad', fa: 'استعداد', source: 'https://github.com/aminabedi68/Estedad', range: [100, 900], file: 'Estedad-Variable.woff2' },
+    // Static files: Sahel's variable one has no Latin letters.
+    { id: 'sahel', name: 'Sahel', fa: 'ساحل', source: 'https://github.com/rastikerdar/sahel-font', files: { 300: 'Sahel-Light.woff2', 400: 'Sahel.woff2', 600: 'Sahel-SemiBold.woff2', 700: 'Sahel-Bold.woff2', 900: 'Sahel-Black.woff2' }, apache: true },
+    { id: 'samim', name: 'Samim', fa: 'صمیم', source: 'https://github.com/rastikerdar/samim-font', files: { 400: 'Samim.woff2', 500: 'Samim-Medium.woff2', 700: 'Samim-Bold.woff2' }, apache: true, bitstream: true },
+    { id: 'shabnam', name: 'Shabnam', fa: 'شبنم', source: 'https://github.com/rastikerdar/shabnam-font', files: { 100: 'Shabnam-Thin.woff2', 300: 'Shabnam-Light.woff2', 400: 'Shabnam.woff2', 500: 'Shabnam-Medium.woff2', 700: 'Shabnam-Bold.woff2' }, apache: true, bitstream: true,
+      // The em dash is in no file; the en dash only in Thin and Medium.
+      missing: w => w === 100 || w === 500 ? ['\u2014'] : ['\u2013', '\u2014'] },
+    { id: 'parastoo', name: 'Parastoo', fa: 'پرستو', source: 'https://github.com/rastikerdar/parastoo-font', files: { 400: 'Parastoo.woff2', 700: 'Parastoo-Bold.woff2' } },
+    { id: 'gandom', name: 'Gandom', fa: 'گندم', source: 'https://github.com/rastikerdar/gandom-font', files: { 400: 'Gandom.woff2' }, apache: true, bitstream: true },
+    { id: 'lalezar', name: 'Lalezar', fa: 'لاله‌زار', source: 'https://github.com/BornaIz/Lalezar', files: { 400: 'Lalezar-Regular.woff2' } },
+    { id: 'markazi-text', name: 'Markazi Text', fa: 'مرکزی', source: 'https://github.com/BornaIz/markazitext', range: [400, 700], file: 'MarkaziText-Variable.woff2', missing: () => ['\u066A', '\u06C0'] },
+    { id: 'noto-naskh-arabic', name: 'Noto Naskh Arabic', fa: 'نوتو نسخ', source: 'https://github.com/notofonts/arabic', range: [400, 700], file: 'NotoNaskhArabic-Variable.woff2' },
+  ];
+
+  // What the copied CSS covers: Persian letters, digits, joiners and direction
+  // marks, and the punctuation and spaces between them. Latin letters and digits
+  // are left to the next font in the visitor's stack.
+  const RANGE = 'U+0020-002F, U+003A-0040, U+005B-0060, U+007B-007E, U+00A0, U+00AB, U+00BB, ' +
+    'U+0600-06FF, U+0750-077F, U+0870-08FF, U+200C-200F, U+2010-2027, U+202A-202F, U+2066-2069, U+FB50-FDFF, U+FE70-FEFF';
+
+  const filesOf = font => font.range ? [[font.range.join(' '), font.file]] : Object.entries(font.files);
+  const pathOf = (font, file) => 'fonts/' + font.id + '/' + file;
+  // Declaring a face downloads nothing; the browser fetches a file only when text uses it.
+  const faces = document.createElement('style');
+  faces.textContent = FONTS.flatMap(font => filesOf(font).map(([weight, file]) =>
+    `@font-face{font-family:"fp-${font.id}";src:url("${pathOf(font, file)}") format("woff2");font-weight:${weight};font-display:swap}`)).join('\n');
+  document.head.append(faces);
+
+  // Which of a font's weights the browser uses for the asked one (CSS Fonts 4,
+  // "font weight matching"), so the file offered is the file on screen.
+  function weightFor(font, asked) {
+    if (font.range) return Math.min(font.range[1], Math.max(font.range[0], asked));
+    const have = Object.keys(font.files).map(Number).sort((a, b) => a - b);
+    const up = list => list[0], down = list => list[list.length - 1];
+    const below = have.filter(w => w < asked), above = have.filter(w => w > asked);
+    if (have.includes(asked)) return asked;
+    if (asked >= 400 && asked <= 500) {
+      const near = above.filter(w => w <= 500);
+      return near.length ? up(near) : below.length ? down(below) : up(above);
+    }
+    if (asked < 400) return below.length ? down(below) : up(above);
+    return above.length ? up(above) : down(below);
+  }
+  const fileFor = (font, asked) => font.range ? font.file : font.files[weightFor(font, asked)];
+
+  function cssFor(font, asked) {
+    const file = fileFor(font, asked), weight = weightFor(font, asked);
+    return `/* ${font.name}, SIL Open Font License 1.1. ${font.source}
+   Keep ${file} in the same folder as this CSS. The last line of the rule limits
+   the font to Persian text; delete that line to use it for English too.
+   Mark the page lang="fa": some fonts draw Persian number marks only then. */
+@font-face {
+  font-family: "${font.name}";
+  src: url("${file}") format("woff2");
+  font-weight: ${font.range ? font.range.join(' ') : weight};
+  font-style: normal;
+  font-display: swap;
+  unicode-range: ${RANGE};
+}
+body {
+  font-family: "${font.name}", sans-serif;
+  font-weight: ${weight};
+}
+`;
+  }
+
+  // UI language (#14), shared by every tool through tools:lang.
+  const STRINGS = {
+    fa: {
+      title: 'انتخاب فونت فارسی',
+      docTitle: 'انتخاب فونت فارسی',
+      desc: 'متن خودتان را با فونت‌های آزاد فارسی کنار هم ببینید، مقایسه کنید و فایل WOFF2 و کد CSS بگیرید.',
+      back: 'همه‌ی ابزارها ←',
+      lead: 'متن خودتان را بنویسید، با چند فونت آزاد ببینید و فایل و کد همان را که پسندیدید بردارید.',
+      entry: 'متن و تنظیم‌ها',
+      text: 'متن نمونه',
+      size: 'اندازه',
+      weight: 'وزن',
+      leading: 'فاصله‌ی خطوط',
+      paper: 'پس‌زمینه‌ی نمونه',
+      light: 'روشن',
+      dark: 'تیره',
+      compare: 'مقایسه',
+      compareTitle: 'مقایسه',
+      compareName: name => 'مقایسه‌ی ' + name,
+      clear: 'پایان مقایسه',
+      show: 'دیدن کنار هم',
+      one: name => 'فونت ' + name + ' انتخاب شد؛ یکی دیگر را هم انتخاب کنید.',
+      two: (a, b) => 'فونت‌های ' + a + ' و ' + b,
+      download: 'دانلود WOFF2',
+      copy: 'کپی CSS',
+      copied: name => 'کد CSS فونت ' + name + ' کپی شد.',
+      copyFailed: 'کپی نشد؛ کد زیر انتخاب شده است، خودتان کپی کنید.',
+      code: 'دیدن کد CSS',
+      license: 'مجوز SIL OFL 1.1',
+      apache: 'مجوز حروف لاتین (Apache 2.0)',
+      bitstream: 'مجوز Bitstream Vera',
+      of: '، ',
+      source: 'منبع اصلی',
+      other: (asked, shown) => 'این فونت وزن ' + asked + ' ندارد؛ وزن ' + shown + ' نشان داده شده و دانلود می‌شود.',
+      missing: chars => 'این فونت این نویسه‌ها را ندارد و با فونت دیگری دیده می‌شوند: ' + chars,
+      failed: 'فایل این فونت بارگذاری نشد؛ متن بالا با فونت دیگری دیده می‌شود.',
+      footer: 'کد CSS کپی‌شده فقط برای متن فارسی است؛ حروف انگلیسی با فونت بعدی صفحه‌ی شما دیده می‌شوند. فونت‌ها از همین سایت بارگذاری می‌شوند و متن شما به جایی فرستاده نمی‌شود.',
+    },
+    en: {
+      title: 'Persian font picker',
+      docTitle: 'Persian font picker',
+      desc: 'See your own text in free Persian fonts, compare them, and get the WOFF2 file and CSS.',
+      back: '← All tools',
+      lead: 'Write your own text, see it in free fonts, and take the file and code of the one you like.',
+      entry: 'Text and settings',
+      text: 'Sample text',
+      size: 'Size',
+      weight: 'Weight',
+      leading: 'Line height',
+      paper: 'Sample background',
+      light: 'Light',
+      dark: 'Dark',
+      compare: 'Compare',
+      compareTitle: 'Comparison',
+      compareName: name => 'Compare ' + name,
+      clear: 'Stop comparing',
+      show: 'See side by side',
+      one: name => name + ' chosen; choose one more.',
+      two: (a, b) => a + ' and ' + b,
+      download: 'Download WOFF2',
+      copy: 'Copy CSS',
+      copied: name => 'CSS for ' + name + ' copied.',
+      copyFailed: 'Could not copy; the code below is selected, copy it yourself.',
+      code: 'Show the CSS',
+      license: 'SIL OFL 1.1 license',
+      apache: 'Latin letters license (Apache 2.0)',
+      bitstream: 'Bitstream Vera license',
+      of: ', ',
+      source: 'Original source',
+      other: (asked, shown) => 'This font has no weight ' + asked + '; ' + shown + ' is shown and downloaded.',
+      missing: chars => 'This font lacks these characters, so another font draws them: ' + chars,
+      failed: 'This font file did not load; the text above is in another font.',
+      footer: 'The copied CSS covers Persian text only; English letters use your page’s next font. The fonts load from this site, and your text is not sent anywhere.',
+    },
+  };
+
+  const $ = id => document.getElementById(id);
+  const t = key => STRINGS[lang][key];
+  const el = (tag, props = {}, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children);
+    return node;
+  };
+  const num = n => new Intl.NumberFormat(lang === 'fa' ? 'fa-IR' : 'en-US', { useGrouping: false }).format(n);
+  const nameOf = font => lang === 'fa' ? font.fa : font.name;
+
+  const LANG_KEY = 'tools:lang';
+  function initialLang() {
+    const asked = new URLSearchParams(location.search).get('lang');
+    if (asked === 'fa' || asked === 'en') return asked;
+    try {
+      const saved = localStorage.getItem(LANG_KEY);
+      if (saved === 'fa' || saved === 'en') return saved;
+    } catch (e) {}
+    return (navigator.languages || [navigator.language]).some(l => /^fa\b/i.test(l)) ? 'fa' : 'en';
+  }
+  let lang = initialLang();
+
+  const embedded = window.parent !== window;
+  if (embedded) document.documentElement.classList.add('embedded');
+  // Lets the tab bar warn before it closes a tab that holds the visitor's own text.
+  let lastDirty = false;
+  function reportDirty() {
+    const dirty = $('text').value !== $('text').defaultValue && $('text').value.trim() !== '';
+    if (!embedded || dirty === lastDirty) return;
+    lastDirty = dirty;
+    window.parent.postMessage({ type: 'tools:dirty', dirty }, location.protocol === 'file:' ? '*' : location.origin);
+  }
+
+  // ---- Cards ----
+  const failed = new Set(); // file names
+  const chosen = []; // ids, the older choice first
+  const views = [];  // every card on screen, in the list and in the comparison
+
+  function makeCard(font, inList) {
+    const view = { font, seen: false };
+    view.name = el('h2', { lang: 'en', dir: 'ltr', textContent: font.name });
+    view.faName = el('span', { lang: 'fa', dir: 'rtl', textContent: font.fa });
+    // Its own lang, or under the English page a font skips its Persian forms.
+    view.sample = el('p', { className: 'sample', lang: 'fa', dir: 'rtl' });
+    view.note = el('p', { className: 'note', hidden: true });
+    view.download = el('a', { className: 'button primary download' });
+    view.copy = el('button', { type: 'button', className: 'copy' });
+    view.summary = el('summary');
+    view.code = el('pre', { tabIndex: 0 });
+    view.details = el('details', {}, view.summary, view.code);
+    view.license = el('a', { href: pathOf(font, 'OFL.txt'), target: '_blank', rel: 'noopener' });
+    view.source = el('a', { href: font.source, target: '_blank', rel: 'noopener noreferrer' });
+    const head = el('div', { className: 'head' }, el('div', { className: 'names' }, view.name, view.faName));
+    if (inList) {
+      view.check = el('input', { type: 'checkbox' });
+      view.checkText = el('span');
+      head.append(el('label', { className: 'pick' }, view.check, view.checkText));
+      view.check.addEventListener('change', () => choose(font.id, view.check.checked));
+    }
+    const meta = el('div', { className: 'meta' }, view.license, view.source);
+    if (font.apache) {
+      view.apache = el('a', { href: pathOf(font, 'Apache-2.0.txt'), target: '_blank', rel: 'noopener' });
+      meta.append(view.apache);
+    }
+    if (font.bitstream) {
+      view.bitstream = el('a', { href: pathOf(font, 'Bitstream-Vera.txt'), target: '_blank', rel: 'noopener' });
+      meta.append(view.bitstream);
+    }
+    view.root = el('article', { className: 'card' }, head, view.sample, view.note,
+      el('div', { className: 'actions' }, view.download, view.copy), view.details, meta);
+    view.root.dataset.font = font.id;
+    view.copy.addEventListener('click', () => copy(view));
+    views.push(view);
+    return view;
+  }
+
+  // The part of a card that follows the text and the settings.
+  function paint(view) {
+    const { font } = view, asked = +$('weight').value, shown = weightFor(font, asked), file = fileFor(font, asked);
+    view.sample.textContent = $('text').value;
+    // Until a card has been near the window it keeps the page's font, so its
+    // file is not fetched.
+    if (view.seen) {
+      view.sample.style.fontFamily = `"fp-${font.id}", sans-serif`;
+      const settle = bad => {
+        if (failed.has(file) === bad) return;
+        failed[bad ? 'add' : 'delete'](file);
+        views.filter(v => v.font === font).forEach(paintNote);
+      };
+      document.fonts.load(`${shown} 1em "fp-${font.id}"`, 'ا').then(() => settle(false), () => settle(true));
+    }
+    view.download.href = pathOf(font, file);
+    view.download.download = file;
+    view.code.textContent = cssFor(font, asked);
+    paintNote(view);
+  }
+  function paintNote(view) {
+    const asked = +$('weight').value, shown = weightFor(view.font, asked);
+    const problem = failed.has(fileFor(view.font, asked));
+    view.note.className = 'note' + (problem ? ' problem' : '');
+    const said = [];
+    if (problem) said.push(t('failed'));
+    else {
+      if (view.font.missing) said.push(t('missing')(view.font.missing(shown).join(' ')));
+      if (shown !== asked) said.push(t('other')(num(asked), num(shown)));
+    }
+    view.note.textContent = said.join(' ');
+    view.note.hidden = !view.note.textContent;
+  }
+  function label(view) {
+    view.download.textContent = t('download');
+    view.copy.textContent = t('copy');
+    view.summary.textContent = t('code');
+    view.license.textContent = t('license');
+    view.source.textContent = t('source');
+    if (view.apache) view.apache.textContent = t('apache');
+    if (view.bitstream) view.bitstream.textContent = t('bitstream');
+    // Ten cards have the same buttons; a list of them must say which font.
+    view.root.setAttribute('aria-label', nameOf(view.font));
+    for (const node of [view.download, view.copy, view.license, view.source, view.apache, view.bitstream]) {
+      if (node) node.setAttribute('aria-label', node.textContent + t('of') + nameOf(view.font));
+    }
+    if (view.check) {
+      view.checkText.textContent = t('compare');
+      view.check.setAttribute('aria-label', t('compareName')(nameOf(view.font)));
+    }
+  }
+
+  let said = 0;
+  function say(text, stays) {
+    clearTimeout(said);
+    $('status').textContent = text;
+    if (!stays) said = setTimeout(() => { $('status').textContent = ''; }, 4000);
+  }
+  async function copy(view) {
+    try {
+      await navigator.clipboard.writeText(view.code.textContent);
+      say(t('copied')(nameOf(view.font)));
+    } catch (e) {
+      view.details.open = true;
+      getSelection().selectAllChildren(view.code);
+      say(t('copyFailed'), true);
+    }
+  }
+
+  // ---- Lazy loading ----
+  const listViews = FONTS.map(font => makeCard(font, true));
+  let watcher = null;
+  $('fonts').append(...listViews.map(v => v.root));
+  if ('IntersectionObserver' in window) {
+    watcher = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        const view = views.find(v => v.root === entry.target);
+        if (!view) continue;
+        view.near = entry.isIntersecting;
+        if (view.near && !view.seen) { view.seen = true; paint(view); }
+      }
+    });
+    listViews.forEach(v => watcher.observe(v.root));
+  } else {
+    listViews.forEach(v => { v.seen = v.near = true; });
+  }
+  // A new weight needs other files. A card that has scrolled away forgets its
+  // font, so those are not fetched until it is looked at again.
+  function reweigh() {
+    for (const view of views) {
+      if (view.near === false && view.seen && !view.font.range) {
+        view.seen = false;
+        view.sample.style.fontFamily = '';
+      }
+    }
+    refresh();
+  }
+
+  // ---- Comparison ----
+  let compared = [];
+  function choose(id, on) {
+    const at = chosen.indexOf(id);
+    if (on && at < 0) chosen.push(id);
+    if (!on && at >= 0) chosen.splice(at, 1);
+    if (chosen.length > 2) chosen.shift(); // the newest two
+    renderCompare();
+  }
+  function renderCompare() {
+    for (const view of compared) {
+      views.splice(views.indexOf(view), 1);
+      if (watcher) watcher.unobserve(view.root);
+    }
+    compared = chosen.length === 2 ? chosen.map(id => makeCard(FONTS.find(f => f.id === id), false)) : [];
+    $('columns').replaceChildren(...compared.map(v => v.root));
+    $('compare').hidden = !compared.length;
+    compared.forEach(v => {
+      if (watcher) watcher.observe(v.root); else v.seen = true;
+      label(v);
+      paint(v);
+    });
+    for (const view of listViews) {
+      view.check.checked = chosen.includes(view.font.id);
+      view.root.classList.toggle('chosen', view.check.checked);
+    }
+    paintBar();
+  }
+  function paintBar() {
+    const names = chosen.map(id => nameOf(FONTS.find(f => f.id === id)));
+    // Over the comparison itself the bar only covers it; that has its own button.
+    $('bar').hidden = !names.length || (names.length === 2 && comparisonSeen);
+    $('show').hidden = names.length < 2;
+    $('barText').textContent = names.length === 2 ? t('two')(...names) : names.length ? t('one')(names[0]) : '';
+  }
+  let comparisonSeen = false;
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(([entry]) => { comparisonSeen = entry.isIntersecting; paintBar(); }).observe($('compare'));
+  }
+  // The pressed button hides itself; leave the focus on the last choice.
+  const clearChoice = () => {
+    const last = listViews.find(v => v.font.id === chosen[chosen.length - 1]);
+    chosen.length = 0;
+    renderCompare();
+    if (last) last.check.focus();
+  };
+  $('clear').addEventListener('click', clearChoice);
+  $('closeCompare').addEventListener('click', clearChoice);
+  $('show').addEventListener('click', () => {
+    $('compare').scrollIntoView();
+    $('compare').focus({ preventScroll: true });
+  });
+
+  // ---- Settings ----
+  function refresh() {
+    const style = document.documentElement.style;
+    style.setProperty('--size', $('size').value + 'px');
+    style.setProperty('--leading', $('leading').value);
+    style.setProperty('--weight', $('weight').value);
+    $('sizeOut').textContent = num($('size').value);
+    $('weightOut').textContent = num($('weight').value);
+    $('leadingOut').textContent = num($('leading').value);
+    views.forEach(paint);
+  }
+  $('text').addEventListener('input', () => {
+    views.forEach(v => { v.sample.textContent = $('text').value; });
+    reportDirty();
+  });
+  $('size').addEventListener('input', refresh);
+  $('leading').addEventListener('input', refresh);
+  $('weight').addEventListener('input', reweigh);
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  const tones = [...document.querySelectorAll('input[name="tone"]')];
+  let toneChosen = false;
+  function setTone(tone) {
+    document.body.dataset.tone = tone;
+    tones.forEach(r => { r.checked = r.value === tone; });
+  }
+  tones.forEach(r => r.addEventListener('change', () => { toneChosen = true; setTone(r.value); }));
+  // The paper follows the system's theme until the visitor picks one.
+  dark.addEventListener('change', () => { if (!toneChosen) setTone(dark.matches ? 'dark' : 'light'); });
+  setTone(dark.matches ? 'dark' : 'light');
+
+  // ---- Language ----
+  function applyLang() {
+    const root = document.documentElement;
+    root.lang = lang;
+    root.dir = lang === 'fa' ? 'rtl' : 'ltr';
+    document.title = t('docTitle');
+    document.querySelector('meta[name="description"]').content = t('desc');
+    const asked = new URLSearchParams(location.search).get('lang');
+    document.querySelector('link[rel="canonical"]').href = 'https://tools.whosane.dev/fa-font-picker/' + (asked ? '?lang=' + lang : '');
+    for (const node of document.querySelectorAll('[data-i18n]')) node.textContent = t(node.dataset.i18n);
+    for (const node of document.querySelectorAll('[data-i18n-aria]')) node.setAttribute('aria-label', t(node.dataset.i18nAria));
+    const toggle = $('langToggle');
+    toggle.textContent = lang === 'fa' ? 'English' : 'فارسی';
+    toggle.lang = lang === 'fa' ? 'en' : 'fa';
+    views.forEach(label);
+    $('status').textContent = '';
+    paintBar();
+    refresh();
+  }
+  function setLang(next, remember) {
+    if (next !== 'fa' && next !== 'en') return;
+    lang = next;
+    if (remember) try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
+    // Or the old ?lang= would win after a reload.
+    const url = new URL(location.href);
+    if (url.searchParams.has('lang')) {
+      url.searchParams.set('lang', lang);
+      try { history.replaceState(history.state, '', url); } catch (e) {}
+    }
+    applyLang();
+  }
+  $('langToggle').addEventListener('click', () => setLang(lang === 'fa' ? 'en' : 'fa', true));
+  window.addEventListener('storage', e => { if (e.key === LANG_KEY) setLang(e.newValue, false); });
+  window.addEventListener('message', e => {
+    // Origin as well as source: a foreign site framing the tool must not
+    // switch it.
+    if (embedded && e.source === window.parent && (location.protocol === 'file:' || e.origin === location.origin) &&
+        e.data && e.data.type === 'tools:lang') setLang(e.data.lang, false);
+  });
+
+  applyLang();
+  reportDirty();
+  window.fontPicker = { FONTS, weightFor, fileFor, cssFor };
+</script>
+</body>
+</html>
