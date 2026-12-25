@@ -46,6 +46,13 @@ Plain static HTML: no frameworks, no build step, no npm, no CI workflows.
   the repo itself, blocks all other network, and mocks Azure Blob Storage.
 - A new tool adds its checks there, plus the shared fa/en × 1280/390 loop.
 
+- Input that names a target (a SAS token, a URL) is checked against a list of what is
+  allowed, not of what is forbidden: each rejected-shapes fix for #34 let another paste
+  through (2026-12-25).
+- Time a page with its box emptied first, and with the web fonts for anything that draws
+  long text: replacing a huge textarea costs seconds of its own, and the offline test's
+  fallback font is far faster than Vazirmatn (#49, #51, 2026-12-25).
+
 ## Tabs (root page)
 
 The root `index.html` is a tab workspace: a plain click on a tool card opens the tool
