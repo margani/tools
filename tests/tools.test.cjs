@@ -2882,6 +2882,79 @@ async function mockCdn(page) {
     await page.__ctx.close();
   });
 
+  // ---------- subtitle fixer, ASS/SSA (#58) ----------
+  const EV = 'Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,';
+  // The style's font name and the comment hold an Arabic yeh: neither is speech.
+  const assFile = events => ['[Script Info]', 'Title: \u064A, 12', 'ScriptType: v4.00+', '', '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, Encoding', 'Style: Default,\u064A Font,20,178', '', '[Events]',
+    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+    'Comment: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,.\u064A 12', ...events, ''].join('\r\n');
+  const fixAss = (page, text, options) => page.evaluate(([t, o]) => window.subtitleFixer.fixAss(t, o), [text, options]);
+
+  test('subtitle fixer: only the Text of Dialogue lines changes in ASS, one \\N line at a time', async () => {
+    const page = await openSubs();
+    const a = S.salam, y = S.arabicY, Y = S.persianY;
+    const cases = [
+      ['.' + y + ', ' + y, RLE + Y + ', ' + Y + '.' + PDF],
+      ['{\\an8}.' + a + '\\N!' + a, '{\\an8}' + RLE + a + '.' + PDF + '\\N' + RLE + a + '!' + PDF],
+      ['{\\i1}' + y + '{\\i0}\\n' + y + '\\h' + y, '{\\i1}' + RLE + Y + '{\\i0}' + PDF + '\\n' + RLE + Y + '\\h' + Y + PDF],
+      ['{\\p1}m 0 0 l 10 10{\\p0}', '{\\p1}m 0 0 l 10 10{\\p0}'],
+      ['{\\p1}m 0 0 l 10 10{\\p0}' + a + ' 5', '{\\p1}m 0 0 l 10 10{\\p0}' + RLE + a + ' \u06F5' + PDF],
+      ['{\\pos(10,20)\\fn' + y + ' Font}{\\k50}' + y, '{\\pos(10,20)\\fn' + y + ' Font}{\\k50}' + RLE + Y + PDF],
+      ['Hello\\N30.', 'Hello\\N30.'],
+    ];
+    const out = await fixAss(page, assFile(cases.map(c => EV + c[0])), ALL);
+    eq(out.text, assFile(cases.map(c => EV + c[1])), 'file');
+    eq(out.changes.length, 5, 'changed events');
+    eq(out.changes[0].time, '0:00:01.00 --> 0:00:02.00', 'time');
+    eq(out.changes[0].cue, '1', 'event number');
+    const again = await fixAss(page, out.text, ALL);
+    eq(again.changes.length === 0 && again.text === out.text, true, 'second run');
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: ASS tags, breaks and everything outside the text survive random lines, twice as once', async () => {
+    const page = await openSubs();
+    const result = await page.evaluate(([head, ev, o]) => {
+      const bits = ['.', '!', ' ', ' ', '-', '1', 'a', ',', '{\\an8}', '{\\i1}', '{\\p1}', '{\\p0}', '\\N', '\\n', '\\h', '\u202B', '\u202C', '\u200F',
+        '\u0645\u06CC', '\u0647\u0627', '\u0633', '\u064A', '\u0643', '\u00AB', ':', '{', '}', '\\'];
+      const keys = Object.keys(o), bad = [];
+      const kept = t => (t.match(/\{[^{}]*\}|\\[Nnh]/g) || []).join();
+      let seed = 1;
+      const rand = n => (seed = (seed * 48271) % 2147483647) % n;
+      for (let i = 0; i < 20000 && bad.length < 4; i++) {
+        const line = Array.from({ length: 1 + rand(10) }, () => bits[rand(bits.length)]).join('');
+        const opts = i % 2 ? o : Object.fromEntries(keys.map(k => [k, rand(2) === 1]));
+        const a = window.subtitleFixer.fixAss(head + ev + line, opts).text;
+        const b = window.subtitleFixer.fixAss(a, opts).text;
+        if (a !== b || !a.startsWith(head + ev) || kept(a) !== kept(head + ev + line)) bad.push(JSON.stringify([line, opts]));
+      }
+      return bad.join(' ');
+    }, [assFile([]), EV, ALL]);
+    eq(result, '', 'bad lines');
+    await page.__ctx.close();
+  });
+
+  test('subtitle fixer: ASS and SSA files open beside SRT and download under their own endings', async () => {
+    const page = await openSubs();
+    const file = (name, text) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
+    const ssa = '[Events]\nFormat: Marked, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: Marked=0,0:00:01.00,0:00:02.00,D,,0,0,0,,' + S.arabicY + '\n';
+    await page.setInputFiles('#file', [file('m.ass', assFile([EV + '.' + S.arabicY + '\\N' + S.salam])), file('m.ssa', ssa),
+      srtFile('m.srt', S.salam), file('empty.ass', '[Script Info]\n')]);
+    await page.waitForSelector('.file >> nth=2');
+    eq(await page.locator('.file').count(), 3, 'files');
+    assert((await page.textContent('#status')).includes('empty.ass'), 'a file with no dialogue is not refused');
+    const card = page.locator('.file').first();
+    await card.locator('summary').click();
+    eq(await card.locator('.line.before .code').first().textContent(), '\\N', 'the break shows as a tag');
+    const [name] = await downloaded(page, '.file:nth-child(2) button:has-text("Download")');
+    eq(name, 'm.fa.ssa', 'ssa name');
+    const names = await page.evaluate(() => ['m.fa.ASS', 'm.ass', 'm.srt'].map(window.subtitleFixer.outputName));
+    eq(names.join(), 'm.fa.ass,m.fa.ass,m.fa.srt', 'names');
+    eq(realErrors(page).length, 0, 'page errors: ' + realErrors(page).join(' | '));
+    await page.__ctx.close();
+  });
+
   for (const { name, fn } of tests) {
     try { await fn(); passed++; console.log('ok   ' + name); }
     catch (e) { failed++; console.log('FAIL ' + name + '\n     ' + e.message.split('\n')[0]); }
