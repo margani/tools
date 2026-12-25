@@ -2461,6 +2461,58 @@ async function mockCdn(page) {
     }
   });
 
+  test('azure-logs refuses a second address behind a real URL (#34)', async () => {
+    const page = await open('/azure-logs/index.html?lang=en');
+    const url = a => 'https://' + a + '.blob.core.windows.net/?sv=1&sp=rl&sig=abc%3D';
+    const bad = [url('acct1') + ' ' + url('acct2'), url('acct1') + '\n' + url('acct2'),
+      url('acct1') + '&sasUrl=https://acct1.blob.core.chinacloudapi.cn/?sig=x', 'sv=1&sig=a&prefix=https://acct1.blob.core.chinacloudapi.cn/', 'si=acct1.blob.core.chinacloudapi.cn/?x&sig=a'];
+    const got = await page.evaluate(l => l.map(v => window.azureLogs.parseSasInput(v).error), bad);
+    eq(got.join(), bad.map(() => 'errInput').join(), 'errors');
+    eq(await page.evaluate(v => window.azureLogs.parseSasInput(v).error, url('acct1')), '', 'one URL');
+  });
+
+  test('json shows long escaped Persian text without freezing (#42)', async () => {
+    const page = await open('/json/index.html?lang=en');
+    const inner = JSON.stringify(Array.from({ length: 12000 }, (_, id) => ({ id, name: '\u0633\u0644\u0627\u0645' })));
+    await page.fill('#input', JSON.stringify({ msg: inner }));
+    const from = Date.now();
+    await page.check('input[name=view][value=text]');
+    await page.waitForFunction(() => document.getElementById('text').textContent.length > 1000);
+    const ms = Date.now() - from;
+    assert(ms < 3000, 'text view took ' + ms + ' ms');
+  });
+
+  test('time reads a basic ISO date and a day-first Jalali date (#43)', async () => {
+    const page = await open('/time/index.html?lang=en');
+    const utc = async v => { await page.fill('#input', v); return page.textContent('main'); };
+    for (const [text, want] of [['20251224', '2025-12-24T00:00:00.000Z'], ['03/10/1404', '1404/10/03 00:00:00'], ['\u06F3/\u06F1\u06F0/\u06F1\u06F4\u06F0\u06F4', '1404/10/03 00:00:00']]) {
+      assert((await utc(text)).includes(want), text + ' does not give ' + want);
+    }
+    await page.fill('#input', '"'.repeat(200000) + 'x');
+  });
+
+  test('reader renders many line breaks and link signs quickly (#49)', async () => {
+    const page = await open('/reader/index.html?lang=en', { before: mockCdn });
+    await page.waitForFunction(() => window.marked && window.DOMPurify);
+    const slow = [];
+    for (const markdown of [false, true]) {
+      await page.setChecked('#markdown', markdown);
+      for (const [name, text] of [['line breaks', 'a' + '\n'.repeat(50000) + 'b'], ['paragraphs', 'a\n\n'.repeat(16667)], ['link signs', ']('.repeat(25000)]]) {
+        const ms = await page.evaluate(value => {
+          const box = document.querySelector('#input');
+          box.value = '';
+          box.dispatchEvent(new Event('input', { bubbles: true }));
+          const from = performance.now();
+          box.value = value;
+          box.dispatchEvent(new Event('input', { bubbles: true }));
+          return document.querySelector('#out').textContent.length ? performance.now() - from : -1;
+        }, text);
+        if (!(ms >= 0 && ms < 1500)) slow.push(`${name} (markdown ${markdown}) ${Math.round(ms)} ms`);
+      }
+    }
+    eq(slow.join(', '), '', 'too slow');
+  });
+
   for (const { name, fn } of tests) {
     try { await fn(); passed++; console.log('ok   ' + name); }
     catch (e) { failed++; console.log('FAIL ' + name + '\n     ' + e.message.split('\n')[0]); }

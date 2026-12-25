@@ -297,7 +297,11 @@
 
   // → { ms, form, notes, zone } or { error }. zone: 'written' or the zone assumed.
   function parse(text, assume = 'auto') {
-    const s = clean(text);
+    // No time is this long, and trimming a huge paste can take seconds.
+    if (text.length > 1000) return { error: 'unknown' };
+    // Eight digits that make a plausible date are ISO 8601's basic form; as Unix
+    // seconds they would all fall in a few months of 1970.
+    const s = clean(text).replace(/^((?:13|14|19|20)\d\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/, '$1-$2-$3');
     let m = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(s);
     if (m) return inRange(readNumber(m[1] === '-', m[2], m[3]));
     // Newtonsoft and WCF; the offset after the number does not move the instant.
@@ -310,10 +314,13 @@
       if (long) { [, y, , mo, d, ...rest] = long; form = 'iso'; }
     } else if ((m = PATTERNS.ymd.exec(s))) { [, y, , mo, d, ...rest] = m; form = 'iso'; }
     else if ((m = PATTERNS.slashes.exec(s))) {
-      // .NET's and the Azure portal's US order, unless that cannot be a date.
-      const dayFirst = +m[1] > 12;
+      // .NET's and the Azure portal's US order, unless that cannot be a date. A
+      // Jalali date is always written day first.
+      y = m[3]; rest = m.slice(4);
+      const jalaliYear = y >= 1200 && y < 1500;
+      const dayFirst = jalaliYear || +m[1] > 12;
       [mo, d] = dayFirst ? [m[2], m[1]] : [m[1], m[2]];
-      y = m[3]; rest = m.slice(4); form = dayFirst ? 'dmy' : 'mdy';
+      form = jalaliYear ? 'jalali' : dayFirst ? 'dmy' : 'mdy';
     } else if ((m = PATTERNS.named.exec(s))) {
       mo = EN_MONTHS.indexOf(m[2].toLowerCase()) + 1;
       if (mo) { d = m[1]; y = m[3]; rest = m.slice(4); form = 'rfc'; }

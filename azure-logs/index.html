@@ -395,6 +395,9 @@
       if (!text.replace(/^[?&]+/, '').split('&').every(known)) out.error = 'errInput';
     }
     out.sas = text.replace(/^[?&]+/, '');
+    // An address inside what is left is a second URL pasted behind the first,
+    // with a token of its own that must not reach this account (#34).
+    if (!out.error && /:\/\/|%3a%2f%2f|\.blob\./i.test(out.sas)) out.error = 'errInput';
     if (/%(?![0-9a-f]{2})/i.test(out.sas)) out.error = 'errEscape';
     return out;
   }
