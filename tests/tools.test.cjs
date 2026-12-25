@@ -2875,9 +2875,10 @@ async function mockCdn(page) {
       const tiny = [...head, 0xD3, 0xE1, 0xC7, 0xE3, 0x0A];
       const names = [0, 1].map(pad => decode(Uint8Array.from([...tiny, ...Array(pad).fill(32), 0])).encoding);
       const quoted = Uint8Array.from([...new TextEncoder().encode('Hello \u201Cyou\u201D'), 0xFF]);
-      return [...names, decode(quoted).encoding];
+      const short = Uint8Array.from([...head, 0xC8, 0xD1, 0x90, 0x20, 0xD4, 0x98, 0x0A]);
+      return [...names, decode(quoted).encoding, decode(short).encoding];
     });
-    eq(got.join(), 'windows-1256,windows-1256,utf-8', 'encodings');
+    eq(got.join(), 'windows-1256,windows-1256,utf-8,windows-1256', 'encodings');
     await page.__ctx.close();
   });
 
